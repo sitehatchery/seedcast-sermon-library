@@ -58,6 +58,14 @@ Each sermon in the list also shows which passages in that book it actually touch
 
 Passages in books your church has barely preached are kept out of search results on their own, and come back on their own once there is enough teaching to make the page worth reading. Nothing to configure, and nothing to remember to undo later.
 
+= Every subject becomes a page too =
+
+A topic page gathers every sermon your church has preached on a subject, with the articles written from them and the subjects it is taught alongside.
+
+Your topics are your own list. A sermon is filed under them from its own screen, and the Topic Coverage screen shows how much of your library is filed and what is not: libraries built over years tend to carry topics on some sermons and none on others, which is the difference between a subject page worth landing on and an empty one.
+
+Topic pages with too little on them stay out of search results until the subject has been preached again.
+
 = Help people discover what your church actually teaches =
 
 Many sermon archives give search engines little more than a title and embedded video.
@@ -94,6 +102,12 @@ The score uses only the content your church has chosen to publish. If you do not
 
 Instead of wondering where your sermon library needs work, you can see where it stands and what to improve next.
 
+= See which sermons people actually read =
+
+Every sermon page, topic page and passage page is counted, and the sermon list carries a Views column you can sort by.
+
+Counting survives page caching, which is where most view counters quietly stop working, and crawlers are not counted as readers. Nothing is shown to visitors: it is there to tell you which messages people come back to.
+
 = Already using another sermon plugin? =
 
 Sermon Library imports from Sermon Manager, Sermon Works, Mattytap Sermons and Series Engine.
@@ -115,6 +129,7 @@ Sermon Library creates an iTunes-compatible RSS feed for Apple, Spotify and othe
 * Four appearance presets
 * Visual shortcode generator
 * Shared church details for service times and contact information
+* Starts the week's service bulletin from a new sermon, with Bulletin Library installed
 
 = Shortcodes =
 
@@ -145,7 +160,13 @@ Sermon Library gives every sermon a place for a transcript, article, Bible study
 
 Upload the sermon recording you already made, and Seedcast processes what was actually preached and prepares the transcript, article, Bible study and questions inside the sermon.
 
-Sermon Library AI can also write the short summary that sits at the top of a book or chapter page, describing what that group of sermons covers as a body of teaching rather than repeating any one of them.
+Sermon Library AI can also write the short summary that sits at the top of a book, chapter or topic page, describing what that group of sermons covers as a body of teaching rather than repeating any one of them.
+
+It fills the gaps in your topics as well: every sermon carrying none can be filed in one run, from your own list of topics, so the subject pages your library should have stop being empty.
+
+With the AI Engine installed, visitors can ask your library a question in their own words and get an answer drawn from what your church has actually preached, with links to the sermons it came from. Questions asked about a subject appear on that topic's page, and an answer worth keeping can be published onto a sermon or under a topic.
+
+Where Bulletin Library is running, the opening paragraph of a service bulletin is written from that Sunday's sermon, as the emphasis of the morning rather than a second copy of the sermon page.
 
 Nothing publishes automatically. Generated content is staged for review so your church stays in control.
 
