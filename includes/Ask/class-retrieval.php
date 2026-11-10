@@ -743,13 +743,21 @@ class Retrieval {
 			$args[]  = '%' . $wpdb->esc_like( $word ) . '%';
 		}
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
+		/*
+		 * $likes holds placeholders and nothing else: one 'pm.meta_value LIKE
+		 * %s' per word, with the words themselves escaped and passed as the
+		 * arguments below. The checker cannot see that, and reports the line
+		 * the list is used on rather than the call, so the statement is
+		 * wrapped rather than the line above it marked.
+		 */
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Prepared; no API answers "which sermons have a question like this".
 		$ids = $wpdb->get_col( $wpdb->prepare(
 			"SELECT pm.post_id FROM {$wpdb->postmeta} pm INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
 			WHERE pm.meta_key = %s AND p.post_type = 'scsl_sermon' AND p.post_status = 'publish' AND p.post_password = ''
 			AND (" . implode( ' OR ', $likes ) . ') LIMIT 40',
 			$args
 		) );
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
 
 		$out = [];
 

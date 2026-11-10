@@ -117,8 +117,7 @@ JS
 		$type = isset( $_POST['type'] ) ? sanitize_key( wp_unslash( $_POST['type'] ) ) : 'sermon';
 		// Pages cached before topics and passages were counted still send
 		// post_id, and every one of those is a sermon.
-		$raw_id = $_POST['id'] ?? ( $_POST['post_id'] ?? 0 );
-		$id     = absint( wp_unslash( $raw_id ) );
+		$id = absint( wp_unslash( $_POST['id'] ?? $_POST['post_id'] ?? 0 ) );
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
 		if ( ! $id || ! isset( self::TYPES[ $type ] ) ) {
