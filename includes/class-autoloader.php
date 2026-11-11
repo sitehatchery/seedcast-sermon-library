@@ -29,6 +29,7 @@ class Autoloader {
 		'PodcastScreen'         => 'class-podcastscreen.php',
 		'AudioReclaim'          => 'class-audioreclaim.php',
 		'ServiceBulletin'       => 'class-servicebulletin.php',
+		'SermonsPage'           => 'class-sermonspage.php',
 		'ContentList'           => 'class-contentlist.php',
 		'Revisions'             => 'class-revisions.php',
 		'JsonImporter'          => 'class-jsonimporter.php',

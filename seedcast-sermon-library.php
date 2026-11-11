@@ -129,6 +129,9 @@ final class SermonLibrary {
 		// running. It asks that question itself and costs nothing otherwise.
 		( new Admin\ServiceBulletin() )->init();
 
+		// Builds the page a church sends people to, once, as ordinary content.
+		( new Admin\SermonsPage() )->init();
+
 		// And writes its opening paragraph, there or from Bulletin Library's
 		// own screen, where an engine is connected to write it.
 		Summaries\ServiceSummary::init();
