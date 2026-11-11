@@ -2,7 +2,7 @@
 
 Complete historical changelog moved out of readme.txt to keep the WordPress.org readme concise.
 
-= 2.76.0 =
+= 2.77.0 =
 
 **Where a library lives, and how much of it is published**
 
@@ -16,6 +16,8 @@ Complete historical changelog moved out of readme.txt to keep the WordPress.org 
 * The block content stays on the post either way. Elementor ignores it while it is in charge, and it is what the page falls back to if Elementor is ever switched off.
 * Passage pages can be turned off. They stay on by default, since they are most of what makes a library findable by somebody searching for a verse rather than for a church, but a church that would rather send a reader straight to a Bible can now do that. Every reference links out instead, the Scripture Summaries screen and the Scripture index shortcode go with the pages, and an old passage address answers as gone: left alone WordPress tidied it into the taxonomy's own query address and then into the front page, which a search engine reads as the page still being there and keeps.
 * The terms themselves stay registered either way. They are how a sermon records what it was preached from, so the filters, the rows on a card and the admin screens are unaffected, and turning the pages back on puts them back.
+
+= 2.76.0 =
 
 **For Ask, the AI Engine's assistant**
 
