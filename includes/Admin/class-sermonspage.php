@@ -231,6 +231,13 @@ class SermonsPage {
 								<input type="checkbox" name="scsl_page_publish" value="1" />
 								<?php esc_html_e( 'Publish it rather than leaving it as a draft', 'seedcast-sermon-library' ); ?>
 							</label>
+							<?php if ( self::elementor() ) : ?>
+								<label style="display:block;margin-top:.5rem;">
+									<input type="checkbox" name="scsl_page_elementor" value="1" checked="checked" />
+									<?php esc_html_e( 'Lay it out for Elementor', 'seedcast-sermon-library' ); ?>
+								</label>
+								<p class="description"><?php esc_html_e( 'Each section becomes its own container with the shortcode in a shortcode widget, so you can drag and style them individually. Untick this to keep the page in the block editor instead.', 'seedcast-sermon-library' ); ?></p>
+							<?php endif; ?>
 							<p class="description"><?php esc_html_e( 'Breadcrumbs wait for the page to be published before they point at it, so a draft is safe to leave half finished.', 'seedcast-sermon-library' ); ?></p>
 						</td>
 					</tr>
@@ -328,6 +335,14 @@ class SermonsPage {
 
 		$page_id = wp_insert_post( $page, true );
 
+		// Asked rather than assumed: a church can have Elementor installed and
+		// still want this page in the block editor.
+		$for_elementor = ! empty( $_POST['scsl_page_elementor'] ) && self::elementor();
+
+		if ( ! is_wp_error( $page_id ) && $page_id && $for_elementor ) {
+			self::lay_out_for_elementor( (int) $page_id, $intro, $picked );
+		}
+
 		if ( is_wp_error( $page_id ) || ! $page_id ) {
 			wp_safe_redirect( add_query_arg( 'scsl_built', 'failed', admin_url( 'admin.php?page=' . self::PAGE ) ) );
 			exit;
@@ -348,12 +363,15 @@ class SermonsPage {
 	}
 
 	/**
-	 * The page's content.
+	 * The page's content, written as blocks.
 	 *
-	 * Plain paragraphs, headings and shortcodes, separated by blank lines. The
-	 * block editor reads that as classic content it can convert, and a page
-	 * builder reads it as content to lay out: both of which beat block markup
-	 * that only one of them understands.
+	 * A heading and its shortcode are separate blocks, because the whole point
+	 * of this page is that a church rearranges it. Written as plain paragraphs
+	 * it arrived in the editor as one block holding every section, which can
+	 * be edited and cannot be moved a piece at a time.
+	 *
+	 * The markup inside the block comments is ordinary HTML, so a site on the
+	 * classic editor sees what it would have seen anyway.
 	 *
 	 * @param string   $intro  Opening words, possibly empty.
 	 * @param string[] $picked Section keys.
@@ -363,7 +381,9 @@ class SermonsPage {
 		$parts = [];
 
 		if ( '' !== trim( $intro ) ) {
-			$parts[] = trim( $intro );
+			$parts[] = "<!-- wp:paragraph -->
+<p>" . esc_html( trim( $intro ) ) . "</p>
+<!-- /wp:paragraph -->";
 		}
 
 		foreach ( self::sections() as $key => $section ) {
@@ -371,11 +391,124 @@ class SermonsPage {
 				continue;
 			}
 
-			$parts[] = '<h2>' . $section['heading'] . '</h2>';
-			$parts[] = $section['shortcode'];
+			$parts[] = "<!-- wp:heading -->
+<h2>" . esc_html( $section['heading'] ) . "</h2>
+<!-- /wp:heading -->";
+			$parts[] = "<!-- wp:shortcode -->
+" . $section['shortcode'] . "
+<!-- /wp:shortcode -->";
 		}
 
 		return implode( "\n\n", $parts ) . "\n";
+	}
+
+	/**
+	 * Whether this site is built with Elementor.
+	 *
+	 * @return bool
+	 */
+	private static function elementor(): bool {
+		return defined( 'ELEMENTOR_VERSION' ) || (bool) did_action( 'elementor/loaded' );
+	}
+
+	/**
+	 * Lay the same page out as Elementor containers.
+	 *
+	 * Elementor does not read blocks. Opening a page it has not laid out puts
+	 * the whole of the content into a single text widget, which is the same
+	 * problem by another route: every section in one box, movable only as a
+	 * lump.
+	 *
+	 * So the sections are written as Elementor's own containers, one to a
+	 * heading and its shortcode, with the shortcode in a shortcode widget.
+	 * They can then be dragged, duplicated, styled and deleted like anything
+	 * else on the page.
+	 *
+	 * The block content stays on the post as well. Elementor ignores it while
+	 * it is in charge, and it is what the page falls back to if Elementor is
+	 * ever switched off.
+	 *
+	 * @param int      $page_id The new page.
+	 * @param string   $intro   Opening words, possibly empty.
+	 * @param string[] $picked  Section keys.
+	 * @return void
+	 */
+	private static function lay_out_for_elementor( int $page_id, string $intro, array $picked ): void {
+		$elements = [];
+
+		if ( '' !== trim( $intro ) ) {
+			$elements[] = self::container( [
+				self::widget( 'text-editor', [ 'editor' => wpautop( esc_html( trim( $intro ) ) ) ] ),
+			] );
+		}
+
+		foreach ( self::sections() as $key => $section ) {
+			if ( ! in_array( $key, $picked, true ) ) {
+				continue;
+			}
+
+			$elements[] = self::container( [
+				self::widget( 'heading', [ 'title' => $section['heading'], 'header_size' => 'h2' ] ),
+				self::widget( 'shortcode', [ 'shortcode' => $section['shortcode'] ] ),
+			] );
+		}
+
+		if ( ! $elements ) {
+			return;
+		}
+
+		/*
+		 * Slashed on the way in, the way Elementor stores it. The value is
+		 * JSON, WordPress strips a backslash from meta as it saves, and JSON
+		 * that has lost its backslashes is JSON that no longer parses.
+		 */
+		update_post_meta( $page_id, '_elementor_data', wp_slash( (string) wp_json_encode( $elements ) ) );
+		update_post_meta( $page_id, '_elementor_edit_mode', 'builder' );
+		update_post_meta( $page_id, '_elementor_template_type', 'wp-page' );
+		update_post_meta( $page_id, '_elementor_version', defined( 'ELEMENTOR_VERSION' ) ? ELEMENTOR_VERSION : '3.0.0' );
+	}
+
+	/**
+	 * One container holding the widgets given.
+	 *
+	 * @param array[] $widgets Widget elements.
+	 * @return array
+	 */
+	private static function container( array $widgets ): array {
+		return [
+			'id'       => self::element_id(),
+			'elType'   => 'container',
+			'settings' => (object) [],
+			'elements' => $widgets,
+			'isInner'  => false,
+		];
+	}
+
+	/**
+	 * One widget.
+	 *
+	 * @param string $type     Elementor widget name.
+	 * @param array  $settings Its settings.
+	 * @return array
+	 */
+	private static function widget( string $type, array $settings ): array {
+		return [
+			'id'         => self::element_id(),
+			'elType'     => 'widget',
+			'widgetType' => $type,
+			'settings'   => $settings,
+			'elements'   => [],
+			'isInner'    => false,
+		];
+	}
+
+	/**
+	 * An id of the shape Elementor gives its own elements.
+	 *
+	 * @return string
+	 */
+	private static function element_id(): string {
+		return substr( md5( uniqid( '', true ) ), 0, 7 );
 	}
 
 	/**
