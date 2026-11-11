@@ -4,6 +4,12 @@ Complete historical changelog moved out of readme.txt to keep the WordPress.org 
 
 = 2.76.0 =
 
+**Where a library lives, and how much of it is published**
+
+* The breadcrumb's first step is a setting. It went to the series archive in nine places, because that is the page this plugin makes and can be sure exists, but a church that has built its own sermons page in a page builder sends visitors there, and a trail leading back past that page to an archive nobody links to leads somewhere the visitor has never been. Any published page can be chosen, the archive stays the default, and a page later trashed falls back to it rather than leaving every sermon with a broken trail.
+* Passage pages can be turned off. They stay on by default, since they are most of what makes a library findable by somebody searching for a verse rather than for a church, but a church that would rather send a reader straight to a Bible can now do that. Every reference links out instead, the Scripture Summaries screen and the Scripture index shortcode go with the pages, and an old passage address answers as gone: left alone WordPress tidied it into the taxonomy's own query address and then into the front page, which a search engine reads as the page still being there and keeps.
+* The terms themselves stay registered either way. They are how a sermon records what it was preached from, so the filters, the rows on a card and the admin screens are unaffected, and turning the pages back on puts them back.
+
 **For Ask, the AI Engine's assistant**
 
 * The assistant is Seedcast AI Engine's: the box, the ask page, the questions visitors asked and the AI Assistant screen all come with it. This plugin supplies what only it knows. A question is matched against the library's own structure: passages it names, topics from the church's own list, questions a sermon already answers, words in titles and descriptions, and the speakers, asked about by role ("who are your pastors") or by name, from their own profiles. Series are found by name, "the latest sermon" and "last Sunday" find the newest sermons and their series, and a chapter with no page of its own finds only the sermons in that chapter. A sermon found two ways counts for more. Only published, listed sermons are ever cited.
