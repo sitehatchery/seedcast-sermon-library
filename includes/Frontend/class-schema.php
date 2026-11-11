@@ -224,7 +224,7 @@ class Schema {
 		// BreadcrumbList
 		$crumbs = [
 			[ 'label' => $site_name, 'url' => home_url() ],
-			[ 'label' => __( 'Sermon Library', 'seedcast-sermon-library' ), 'url' => get_post_type_archive_link( 'scsl_series' ) ],
+			[ 'label' => __( 'Sermon Library', 'seedcast-sermon-library' ), 'url' => scsl_library_home() ],
 		];
 		if ( $series_id ) {
 			$crumbs[] = [ 'label' => get_the_title( $series_id ), 'url' => get_permalink( $series_id ) ];
@@ -306,7 +306,7 @@ class Schema {
 		// Breadcrumb
 		$graph[] = $this->breadcrumb_schema( [
 			[ 'label' => $site_name, 'url' => home_url() ],
-			[ 'label' => __( 'Sermon Library', 'seedcast-sermon-library' ), 'url' => get_post_type_archive_link( 'scsl_series' ) ],
+			[ 'label' => __( 'Sermon Library', 'seedcast-sermon-library' ), 'url' => scsl_library_home() ],
 			[ 'label' => get_the_title( $post_id ), 'url' => $permalink ],
 		] );
 
@@ -336,7 +336,7 @@ class Schema {
 		global $wp_query;
 
 		$site_name = get_bloginfo( 'name' );
-		$url       = get_post_type_archive_link( 'scsl_series' );
+		$url       = scsl_library_home();
 
 		$items = [];
 		$pos   = 1;

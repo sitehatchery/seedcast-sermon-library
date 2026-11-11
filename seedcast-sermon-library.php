@@ -71,6 +71,12 @@ final class SermonLibrary {
 		add_action( 'init',            [ $this, 'register_post_types'       ] );
 		add_action( 'init',            [ $this, 'register_taxonomies'        ] );
 		add_action( 'init',            [ $this, 'maybe_flush_rewrite_rules'  ], 99 );
+
+		// Passage pages appearing or disappearing is a change to the
+		// addresses this site answers, so the rules are rebuilt once after it.
+		add_action( 'update_option_scsl_passage_pages', static function () {
+			update_option( 'scsl_flush_rewrite_rules', '1' );
+		} );
 		add_action( 'admin_enqueue_scripts',             [ $this, 'admin_assets'     ] );
 		add_action( 'wp_enqueue_scripts',                [ $this, 'frontend_assets'  ] );
 		// Elementor editor/preview iframes need styles enqueued separately
@@ -87,7 +93,11 @@ final class SermonLibrary {
 		( new Frontend\Unlisted() )->init();
 		( new Admin\SettingsPage() )->init();
 		( new Admin\TopicsManager() )->init();
-		( new Admin\ScriptureSummaries() )->init();
+		// The screen describes passage pages, so it follows them: a church that
+		// publishes none has nothing to write there and nowhere to read it.
+		if ( scsl_passage_pages_on() ) {
+			( new Admin\ScriptureSummaries() )->init();
+		}
 		( new Admin\ShortcodeGenerator() )->init();
 		( new Frontend\TemplateLoader() )->init();
 		( new Frontend\Shortcodes() )->init();

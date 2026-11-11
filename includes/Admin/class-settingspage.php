@@ -272,6 +272,8 @@ class SettingsPage {
 			'scsl_show_topics_on_series_archive',
 			'scsl_show_topics_on_scripture',
 			'scsl_show_related_on_topic',
+			'scsl_library_home',
+			'scsl_passage_pages',
 			'scsl_bulletin_on_publish',
 			'scsl_bulletin_publish',
 			'scsl_show_topics_on_cards',
@@ -434,6 +436,32 @@ class SettingsPage {
 								<input type="text" id="scsl_tab_more_label" name="scsl_tab_more_label"
 									   value="<?php echo esc_attr( get_option( 'scsl_tab_more_label', 'More' ) ); ?>"
 									   class="regular-text" placeholder="More" />
+							</td>
+						</tr>
+						<tr>
+							<th><?php esc_html_e( 'Sermon Library page', 'seedcast-sermon-library' ); ?></th>
+							<td>
+								<?php
+								wp_dropdown_pages( [
+									'name'              => 'scsl_library_home',
+									'selected'          => absint( get_option( 'scsl_library_home', 0 ) ),
+									'show_option_none'  => __( 'Series archive (default)', 'seedcast-sermon-library' ),
+									'option_none_value' => '0',
+								] );
+								?>
+								<p class="description"><?php esc_html_e( 'Where the first step of a breadcrumb goes. Churches that build their own sermons page with these shortcodes should send people back to that page rather than to the series archive.', 'seedcast-sermon-library' ); ?></p>
+							</td>
+						</tr>
+						<tr>
+							<th><?php esc_html_e( 'Passage pages', 'seedcast-sermon-library' ); ?></th>
+							<td>
+								<label>
+									<input type="hidden" name="scsl_passage_pages" value="0" />
+									<input type="checkbox" name="scsl_passage_pages" value="1"
+										   <?php checked( get_option( 'scsl_passage_pages', '1' ), '1' ); ?> />
+									<?php esc_html_e( 'Give every passage, chapter and book a page of its own', 'seedcast-sermon-library' ); ?>
+								</label>
+								<p class="description"><?php esc_html_e( 'On by default: these pages are how people searching for a verse rather than for a church find your teaching. Switched off, every reference links straight to your Bible site instead, the passage addresses stop answering, and the Scripture Summaries screen and the Scripture index shortcode go with them. Your sermons keep their passages either way, so nothing is lost by trying it.', 'seedcast-sermon-library' ); ?></p>
 							</td>
 						</tr>
 						<tr>

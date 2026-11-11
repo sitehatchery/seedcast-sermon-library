@@ -58,7 +58,16 @@ $scsl_passages = ScriptureParser::tidy( $scsl_passages );
 		<p class="scsl-scripture-panel__label" id="scsl-focus-label">
 			<?php esc_html_e( 'Focus Passage', 'seedcast-sermon-library' ); ?>
 		</p>
-		<?php $scsl_focus_term = ScriptureParser::term_url( $scsl_focus ); ?>
+		<?php
+		/*
+		 * The reference leads where this church sends people: to its own page
+		 * for that passage, or, where it publishes none, straight to a Bible.
+		 * The separate "Read it" link is only worth drawing alongside the
+		 * first of those, since beside the second it is the same link twice.
+		 */
+		$scsl_focus_term = ScriptureParser::term_url( $scsl_focus );
+		$scsl_focus_read = ScriptureParser::build_bible_url( $scsl_focus );
+		?>
 
 		<?php if ( $scsl_focus_term ) : ?>
 			<a href="<?php echo esc_url( $scsl_focus_term ); ?>"
@@ -66,18 +75,29 @@ $scsl_passages = ScriptureParser::tidy( $scsl_passages );
 			   aria-describedby="scsl-focus-label">
 				<?php echo esc_html( $scsl_focus ); ?>
 			</a>
+		<?php elseif ( '' !== $scsl_focus_read ) : ?>
+			<a href="<?php echo esc_url( $scsl_focus_read ); ?>"
+			   class="scsl-scripture-ref scsl-scripture-ref--focus"
+			   target="_blank"
+			   rel="noopener noreferrer"
+			   aria-describedby="scsl-external-notice">
+				<?php echo esc_html( $scsl_focus ); ?>
+				<span class="scsl-scripture-ref__icon" aria-hidden="true">&#8599;</span>
+			</a>
 		<?php else : ?>
 			<span class="scsl-scripture-ref scsl-scripture-ref--focus"><?php echo esc_html( $scsl_focus ); ?></span>
 		<?php endif; ?>
 
-		<a href="<?php echo esc_url( ScriptureParser::build_bible_url( $scsl_focus ) ); ?>"
+		<?php if ( $scsl_focus_term && '' !== $scsl_focus_read ) : ?>
+		<a href="<?php echo esc_url( $scsl_focus_read ); ?>"
 		   class="scsl-scripture-ref__read"
 		   target="_blank"
 		   rel="noopener noreferrer"
 		   aria-describedby="scsl-external-notice">
 			<?php esc_html_e( 'Read it', 'seedcast-sermon-library' ); ?>
-			<span class="scsl-scripture-ref__icon" aria-hidden="true">↗</span>
+			<span class="scsl-scripture-ref__icon" aria-hidden="true">&#8599;</span>
 		</a>
+		<?php endif; ?>
 	</div>
 	<?php endif; ?>
 
@@ -100,24 +120,39 @@ $scsl_passages = ScriptureParser::tidy( $scsl_passages );
 		<ul class="scsl-scripture-panel__list" aria-labelledby="<?php echo $scsl_focus ? 'scsl-passages-label' : 'scsl-scripture-label'; ?>">
 			<?php foreach ( $scsl_passages as $scsl_passage ) : ?>
 			<li>
-				<?php $scsl_passage_term = ScriptureParser::term_url( $scsl_passage ); ?>
+				<?php
+				// Its own page where there is one, otherwise the Bible itself.
+				$scsl_passage_term = ScriptureParser::term_url( $scsl_passage );
+				$scsl_passage_read = ScriptureParser::build_bible_url( $scsl_passage );
+				?>
 
 				<?php if ( $scsl_passage_term ) : ?>
 					<a href="<?php echo esc_url( $scsl_passage_term ); ?>" class="scsl-scripture-ref">
 						<?php echo esc_html( $scsl_passage ); ?>
 					</a>
+				<?php elseif ( '' !== $scsl_passage_read ) : ?>
+					<a href="<?php echo esc_url( $scsl_passage_read ); ?>"
+					   class="scsl-scripture-ref"
+					   target="_blank"
+					   rel="noopener noreferrer"
+					   aria-describedby="scsl-external-notice">
+						<?php echo esc_html( $scsl_passage ); ?>
+						<span class="scsl-scripture-ref__icon" aria-hidden="true">&#8599;</span>
+					</a>
 				<?php else : ?>
 					<span class="scsl-scripture-ref"><?php echo esc_html( $scsl_passage ); ?></span>
 				<?php endif; ?>
 
-				<a href="<?php echo esc_url( ScriptureParser::build_bible_url( $scsl_passage ) ); ?>"
+				<?php if ( $scsl_passage_term && '' !== $scsl_passage_read ) : ?>
+				<a href="<?php echo esc_url( $scsl_passage_read ); ?>"
 				   class="scsl-scripture-ref__read"
 				   target="_blank"
 				   rel="noopener noreferrer"
 				   aria-describedby="scsl-external-notice">
-					<span class="scsl-scripture-ref__icon" aria-hidden="true">↗</span>
+					<span class="scsl-scripture-ref__icon" aria-hidden="true">&#8599;</span>
 					<span class="scsl-sr-only"><?php esc_html_e( 'Read this passage', 'seedcast-sermon-library' ); ?></span>
 				</a>
+				<?php endif; ?>
 			</li>
 			<?php endforeach; ?>
 		</ul>

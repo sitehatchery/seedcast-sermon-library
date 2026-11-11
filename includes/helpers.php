@@ -116,3 +116,54 @@ if ( ! function_exists( 'scsl_do_gallery_shortcodes' ) ) {
 		return (string) preg_replace_callback( '/' . get_shortcode_regex( array( 'gallery' ) ) . '/', 'do_shortcode_tag', $html );
 	}
 }
+
+if ( ! function_exists( 'scsl_library_home' ) ) {
+	/**
+	 * Where "Sermon Library" in a breadcrumb goes.
+	 *
+	 * The series archive by default, because that is the page this plugin
+	 * makes and can be sure exists. Many churches send people to a page of
+	 * their own instead, built in a page builder with this plugin's
+	 * shortcodes on it, and a breadcrumb that walks past that page to an
+	 * archive nobody links to is a breadcrumb back to somewhere the visitor
+	 * has never been.
+	 *
+	 * Falls back on its own if the chosen page is trashed or deleted, so a
+	 * tidy-up in Pages cannot leave every sermon with a broken trail.
+	 *
+	 * @return string
+	 */
+	function scsl_library_home(): string {
+		$page_id = absint( get_option( 'scsl_library_home', 0 ) );
+
+		if ( $page_id && 'publish' === get_post_status( $page_id ) ) {
+			$url = get_permalink( $page_id );
+
+			if ( $url ) {
+				return (string) $url;
+			}
+		}
+
+		return (string) get_post_type_archive_link( 'scsl_series' );
+	}
+}
+
+if ( ! function_exists( 'scsl_passage_pages_on' ) ) {
+	/**
+	 * Whether this church publishes a page per passage.
+	 *
+	 * On by default: those pages are most of what makes a sermon library
+	 * findable by people who are searching for a verse rather than for a
+	 * church. A church that would rather send a reader straight to a Bible can
+	 * turn them off, and then every reference links out instead.
+	 *
+	 * The terms themselves stay either way. They are how a sermon records what
+	 * it was preached from, which the filters, the card rows and the admin
+	 * screens all read.
+	 *
+	 * @return bool
+	 */
+	function scsl_passage_pages_on(): bool {
+		return '1' === (string) get_option( 'scsl_passage_pages', '1' );
+	}
+}

@@ -31,6 +31,8 @@ $scsl_options = [
 	'scsl_tab_more_label',
 	'scsl_series_per_page',
 	'scsl_show_topics_on_series',
+	'scsl_library_home',
+	'scsl_passage_pages',
 	'scsl_bulletin_on_publish',
 	'scsl_bulletin_publish',
 	'scsl_show_related_on_topic',

@@ -76,7 +76,7 @@ while ( have_posts() ) :
 	<!-- Breadcrumb -->
 	<?php
 	$scsl_crumbs = [
-		[ 'label' => __( 'Sermon Library', 'seedcast-sermon-library' ), 'url' => get_post_type_archive_link( 'scsl_series' ) ],
+		[ 'label' => __( 'Sermon Library', 'seedcast-sermon-library' ), 'url' => scsl_library_home() ],
 	];
 	if ( $scsl_series_id ) {
 		$scsl_crumbs[] = [ 'label' => get_the_title( $scsl_series_id ), 'url' => get_permalink( $scsl_series_id ) ];

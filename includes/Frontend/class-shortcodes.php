@@ -971,6 +971,15 @@ class Shortcodes {
 	 * @return string
 	 */
 	public function scripture_list( array $atts ): string {
+		/*
+		 * An index of pages this church does not publish is a page of links to
+		 * nowhere. Where the passage pages are off, the shortcode draws
+		 * nothing rather than a list that cannot be followed.
+		 */
+		if ( ! scsl_passage_pages_on() ) {
+			return '';
+		}
+
 		$atts = shortcode_atts( [
 			'show_count' => 'true',
 		], $atts, 'scsl_scripture_list' );

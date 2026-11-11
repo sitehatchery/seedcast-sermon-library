@@ -70,6 +70,19 @@ class LegacyRedirects {
 	 * @return void
 	 */
 	public static function maybe_redirect(): void {
+		/*
+		 * Nothing to send anybody to.
+		 *
+		 * These guesses end at a passage page, and a church that publishes
+		 * none has none to land on: the guess would resolve to the taxonomy's
+		 * own query address, which answers as gone, so an old address would
+		 * be redirected once and then refused. Refused straight away is the
+		 * same answer with one step.
+		 */
+		if ( ! scsl_passage_pages_on() ) {
+			return;
+		}
+
 		$is_dead_feed = is_feed() && self::feed_should_go_to_page();
 
 		if ( ! is_404() && ! $is_dead_feed ) {

@@ -362,6 +362,10 @@ class ScriptureParser {
 
 		if ( '' === $reference ) return '';
 
+		// Where this church publishes no passage pages, there is no page to
+		// link to. Callers show the reference as a link to a Bible instead.
+		if ( ! scsl_passage_pages_on() ) return '';
+
 		$term = get_term_by( 'name', $reference, 'scsl_scripture' );
 
 		/*

@@ -92,7 +92,7 @@ while ( have_posts() ) :
 	<!-- Breadcrumb -->
 	<?php
 	\Seedcast\Core\Frontend\Breadcrumb::render( [
-		[ 'label' => __( 'Sermon Library', 'seedcast-sermon-library' ), 'url' => get_post_type_archive_link( 'scsl_series' ) ],
+		[ 'label' => __( 'Sermon Library', 'seedcast-sermon-library' ), 'url' => scsl_library_home() ],
 		[ 'label' => get_the_title() ],
 	] );
 	?>

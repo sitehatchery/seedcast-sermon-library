@@ -94,7 +94,7 @@ CardTopics::begin( (int) $scsl_term->term_id );
 
 	<nav class="sc-breadcrumb" aria-label="<?php esc_attr_e( 'Breadcrumb', 'seedcast-sermon-library' ); ?>">
 		<ol class="sc-breadcrumb__list">
-			<li><a href="<?php echo esc_url( get_post_type_archive_link( 'scsl_series' ) ); ?>"><?php esc_html_e( 'Sermon Library', 'seedcast-sermon-library' ); ?></a></li>
+			<li><a href="<?php echo esc_url( scsl_library_home() ); ?>"><?php esc_html_e( 'Sermon Library', 'seedcast-sermon-library' ); ?></a></li>
 			<li aria-hidden="true" class="sc-breadcrumb__sep">/</li>
 			<li aria-current="page"><?php echo esc_html( $scsl_term->name ); ?></li>
 		</ol>
