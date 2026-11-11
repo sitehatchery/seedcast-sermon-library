@@ -246,6 +246,7 @@ No. Sermons, series and speakers remain in the database.
 * Ready for Ask, the AI Engine's assistant: visitors' questions are answered from your sermons and the questions they answer, your speakers, series, topics and passages, with links to each.
 * The first step of a breadcrumb can point at a page of your own. Churches that build their own sermons page should send people back to that page rather than to the series archive, which stays the default.
 * Sermon Library > Sermons Page builds that page for you: pick the sections, give it a heading and an opening line, and it writes a draft with the shortcodes in it. It is ordinary page content, so your page builder or the block editor takes it from there, and the plugin never touches it again.
+* The page's address is yours to set while it is being built, rather than taken from the title and numbered if that address is taken.
 * Passage pages can be switched off, and every reference then links straight to your Bible site. Your sermons keep their passages, the old addresses answer as gone rather than drifting to the front page, and switching them back on puts the pages back. The assistant itself, its box, page and AI Assistant screen, comes with Seedcast AI Engine.
 * An answer written on the AI Assistant screen can be published onto a sermon's questions, where it counts toward completeness, or under your topics.
 * Topic pages show the questions filed under them, under "Questions people have asked".

@@ -190,6 +190,15 @@ class SermonsPage {
 						</td>
 					</tr>
 					<tr>
+						<th><label for="scsl_page_slug"><?php esc_html_e( 'Page address', 'seedcast-sermon-library' ); ?></label></th>
+						<td>
+							<code><?php echo esc_html( trailingslashit( home_url() ) ); ?></code>
+							<input type="text" id="scsl_page_slug" name="scsl_page_slug" class="regular-text" value=""
+								   placeholder="<?php esc_attr_e( 'sermons', 'seedcast-sermon-library' ); ?>" />
+							<p class="description"><?php esc_html_e( 'Left empty it follows the title. A church with a page at that address already will be given the next one free, so set this if the address matters.', 'seedcast-sermon-library' ); ?></p>
+						</td>
+					</tr>
+					<tr>
 						<th><label for="scsl_page_intro"><?php esc_html_e( 'Opening words', 'seedcast-sermon-library' ); ?></label></th>
 						<td>
 							<textarea id="scsl_page_intro" name="scsl_page_intro" rows="4" class="large-text"><?php echo esc_textarea( self::intro() ); ?></textarea>
@@ -283,6 +292,18 @@ class SermonsPage {
 			$title = __( 'Sermons', 'seedcast-sermon-library' );
 		}
 
+		/*
+		 * The address, where somebody typed one.
+		 *
+		 * Left to itself WordPress takes it from the title and adds a number
+		 * when that address is taken, which is how a church ends up with
+		 * /sermons-2/ and no idea why. Said plainly here it is theirs to
+		 * decide, and WordPress still settles any collision.
+		 */
+		$slug = isset( $_POST['scsl_page_slug'] )
+			? sanitize_title( wp_unslash( $_POST['scsl_page_slug'] ) )
+			: '';
+
 		$intro = isset( $_POST['scsl_page_intro'] )
 			? sanitize_textarea_field( wp_unslash( $_POST['scsl_page_intro'] ) )
 			: '';
@@ -294,12 +315,18 @@ class SermonsPage {
 		$publish  = ! empty( $_POST['scsl_page_publish'] );
 		$as_home  = ! empty( $_POST['scsl_page_home'] );
 
-		$page_id = wp_insert_post( [
+		$page = [
 			'post_type'    => 'page',
 			'post_status'  => $publish ? 'publish' : 'draft',
 			'post_title'   => $title,
 			'post_content' => self::content( $intro, $picked ),
-		], true );
+		];
+
+		if ( '' !== $slug ) {
+			$page['post_name'] = $slug;
+		}
+
+		$page_id = wp_insert_post( $page, true );
 
 		if ( is_wp_error( $page_id ) || ! $page_id ) {
 			wp_safe_redirect( add_query_arg( 'scsl_built', 'failed', admin_url( 'admin.php?page=' . self::PAGE ) ) );
