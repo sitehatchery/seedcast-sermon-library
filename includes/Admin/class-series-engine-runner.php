@@ -368,10 +368,7 @@ class SeriesEngineRunner {
 			// Taxonomies
 			if ( $term_ids ) wp_set_object_terms( $post_id, $term_ids, 'scsl_topic' );
 			if ( $focus ) {
-				$st = wp_insert_term( $focus, 'scsl_scripture' );
-				$st_id = is_wp_error( $st )
-					? ( get_term_by( 'name', $focus, 'scsl_scripture' )->term_id ?? 0 )
-					: $st['term_id'];
+				$st_id = \SeedcastSermonLibrary\Scripture\Terms::ensure( $focus );
 				if ( $st_id ) wp_set_object_terms( $post_id, [ (int) $st_id ], 'scsl_scripture' );
 			}
 		}

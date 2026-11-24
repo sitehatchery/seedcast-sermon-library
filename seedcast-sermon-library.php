@@ -68,6 +68,7 @@ final class SermonLibrary {
 
 	private function init_hooks(): void {
 		add_action( 'init',            [ $this, 'maybe_migrate'             ], 1 );
+		add_action( Scripture\Terms::MERGE_EVENT, [ Scripture\Terms::class, 'run_scheduled_merge' ] );
 		add_action( 'init',            [ $this, 'register_post_types'       ] );
 		add_action( 'init',            [ $this, 'register_taxonomies'        ] );
 		add_action( 'init',            [ $this, 'maybe_flush_rewrite_rules'  ], 99 );
@@ -190,6 +191,7 @@ final class SermonLibrary {
 		if ( get_option( 'scsl_migrated_version' ) === SCSL_VERSION ) return;
 
 		Installer::migrate_theme_option();
+		Scripture\Terms::merge_duplicates_once();
 		update_option( 'scsl_migrated_version', SCSL_VERSION );
 
 	}

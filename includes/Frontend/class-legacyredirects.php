@@ -268,6 +268,14 @@ class LegacyRedirects {
 	private static function passage_for( string $slug ): string {
 		global $wpdb;
 
+		// A duplicate merged away. Checked first: its slug can collapse to a
+		// different passage below, as deuteronomy-6-2-3 would to 6:23.
+		$merged = \SeedcastSermonLibrary\Scripture\Terms::for_retired_slug( $slug );
+		if ( $merged ) {
+			$link = get_term_link( $merged, 'scsl_scripture' );
+			return is_wp_error( $link ) ? '' : (string) $link;
+		}
+
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- No WordPress API matches a slug with its dashes removed.
 		$id = $wpdb->get_var( $wpdb->prepare(
 			"SELECT t.term_id

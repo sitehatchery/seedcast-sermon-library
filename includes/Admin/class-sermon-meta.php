@@ -1331,25 +1331,11 @@ class SermonMeta {
 		$all = array_filter( array_merge( [ $focus ], $passages ) );
 		if ( ! $all ) return;
 
-		$term_ids = [];
-		foreach ( $all as $ref ) {
-			$ref = sanitize_text_field( $ref );
-			if ( ! $ref ) continue;
-
-			// An explicit slug, because the derived one loses the colon and
-			// runs chapter into verse.
-			$result = wp_insert_term( $ref, 'scsl_scripture', [ 'slug' => \SeedcastSermonLibrary\Slug::from( $ref ) ] );
-
-			if ( is_wp_error( $result ) ) {
-				// Term already exists: fetch its ID
-				$existing = get_term_by( 'name', $ref, 'scsl_scripture' );
-				if ( $existing ) {
-					$term_ids[] = (int) $existing->term_id;
-				}
-			} else {
-				$term_ids[] = (int) $result['term_id'];
-			}
-		}
+		// Looked up before created: a passage already filed under its chapter
+		// would otherwise be created again at the root.
+		$term_ids = \SeedcastSermonLibrary\Scripture\Terms::ensure_all(
+			array_map( 'sanitize_text_field', $all )
+		);
 
 		if ( $term_ids ) {
 			wp_set_object_terms( $post_id, $term_ids, 'scsl_scripture' );

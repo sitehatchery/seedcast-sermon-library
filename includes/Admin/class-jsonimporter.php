@@ -420,7 +420,7 @@ class JsonImporter {
 			// Scripture taxonomy
 			$scripture_terms = array_map( 'sanitize_text_field', (array) ( $sermon['scripture_terms'] ?? [] ) );
 			if ( $scripture_terms ) {
-				wp_set_object_terms( $post_id, $scripture_terms, 'scsl_scripture', false );
+				wp_set_object_terms( $post_id, \SeedcastSermonLibrary\Scripture\Terms::ensure_all( $scripture_terms ), 'scsl_scripture', false );
 			}
 
 			// Featured image
