@@ -2,6 +2,14 @@
 
 Complete historical changelog moved out of readme.txt to keep the WordPress.org readme concise.
 
+= 2.78.0 =
+
+**One passage, one page**
+
+* WordPress refuses a duplicate term name only among siblings. Once a passage had been placed beneath its chapter, saving a sermon that cited it created it again at the top level under a numbered address, and every later save could do the same. One verse collected fifteen pages, each with a sermon or two, and some of the numbered addresses read as a different passage: Deuteronomy 6:2 at deuteronomy-6-2-3.
+* A passage is now looked up by its address, then by its name, before anything is created, and a new one goes under its chapter when that chapter exists. Saving a sermon, the Series Engine import and the JSON import all work this way.
+* Copies already made are merged once, in the background, shortly after updating. Their sermons and any passages beneath them move to the original, a written summary is kept if the original has none, and the copy is removed. Its old address is remembered and redirects permanently to the original, checked before the older guess that removes dashes, which would have sent deuteronomy-6-2-3 to Deuteronomy 6:23.
+
 = 2.77.0 =
 
 **Where a library lives, and how much of it is published**

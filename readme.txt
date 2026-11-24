@@ -3,7 +3,7 @@ Contributors: seedcast
 Tags: sermons, church, preaching, bible, audio
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 2.77.0
+Stable tag: 2.78.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -241,6 +241,11 @@ No. Sermons, series and speakers remain in the database.
 
 == Changelog ==
 
+= 2.78.0 =
+
+* A passage is filed once. Saving a sermon could create a second copy of a passage that already sat under its chapter, so one verse could end up with a dozen pages, each holding a sermon or two.
+* Copies already made are merged back into the original shortly after updating, and their old addresses redirect to it.
+
 = 2.77.0 =
 
 * The first step of a breadcrumb can point at a page of your own. Churches that build their own sermons page should send people back to that page rather than to the series archive, which stays the default.
@@ -265,6 +270,10 @@ No. Sermons, series and speakers remain in the database.
 Complete historical changelog: see `changelog.txt`.
 
 == Upgrade Notice ==
+
+= 2.78.0 =
+
+Each passage has one page again: duplicate passage pages are merged into the original, and their old addresses redirect to it.
 
 = 2.77.0 =
 
