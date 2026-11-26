@@ -724,7 +724,19 @@ class SermonManagerImporter {
 
 		$books = get_the_terms( $source_id, 'wpfc_bible_book' );
 		if ( $books && ! is_wp_error( $books ) ) {
-			wp_set_object_terms( $sermon_id, wp_list_pluck( $books, 'name' ), 'scsl_scripture' );
+			/*
+			 * Through Terms, not straight into the taxonomy. Sermon Manager
+			 * spells its books its own way, and a name handed to WordPress
+			 * is filed exactly as written and at the root: the two things
+			 * this release set out to stop happening.
+			 */
+			$book_ids = \SeedcastSermonLibrary\Scripture\Terms::ensure_all(
+				wp_list_pluck( $books, 'name' )
+			);
+
+			if ( $book_ids ) {
+				wp_set_object_terms( $sermon_id, $book_ids, 'scsl_scripture' );
+			}
 		}
 
 		return $linked;
