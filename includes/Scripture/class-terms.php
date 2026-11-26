@@ -36,7 +36,15 @@ final class Terms {
 	 * @return int Term ID, or 0 on failure.
 	 */
 	public static function ensure( string $ref ): int {
-		$ref = trim( $ref );
+		/*
+		 * Under the book's proper name, whatever was typed.
+		 *
+		 * A church writes Psalm 23 and the plugin's own list calls that book
+		 * Psalms, so the two spellings were filed as two passages, each with
+		 * its own page holding half the sermons and neither sitting under the
+		 * chapter.
+		 */
+		$ref = ScriptureParser::canonical( $ref );
 
 		if ( '' === $ref ) {
 			return 0;
@@ -52,7 +60,7 @@ final class Terms {
 			// An explicit slug, because the derived one loses the colon and
 			// runs chapter into verse.
 			'slug'   => Slug::from( $ref ),
-			'parent' => self::parent_for( $ref ),
+			'parent' => self::parent_for( $ref, true ),
 		] );
 
 		if ( is_wp_error( $created ) ) {
@@ -109,13 +117,19 @@ final class Terms {
 	}
 
 	/**
-	 * The chapter or book hub a new passage belongs under, if it exists.
+	 * The chapter or book hub a new passage belongs under.
 	 *
-	 * Hubs are only looked up here, never created: building them is
-	 * Hierarchy::build()'s job, and a passage left at the root is still found
-	 * by find() next time.
+	 * Made where it does not exist yet, which is the difference between a
+	 * library that stays in order and one that drifts out of it. Hubs used to
+	 * be built only by a rebuild run by hand, so every passage filed since the
+	 * last run sat at the root: three hundred of them on a library of this age,
+	 * each its own orphan page.
+	 *
+	 * @param string $ref  A reference, already under its proper name.
+	 * @param bool   $make Create the hubs where they are missing.
+	 * @return int
 	 */
-	private static function parent_for( string $ref ): int {
+	private static function parent_for( string $ref, bool $make = false ): int {
 		$parsed = Hierarchy::parse( $ref );
 
 		if ( null === $parsed || $parsed['is_hub'] && null === $parsed['chapter'] ) {
@@ -123,23 +137,100 @@ final class Terms {
 		}
 
 		$labels = [];
+
 		if ( null !== $parsed['chapter'] && ! $parsed['is_hub'] ) {
 			$labels[] = $parsed['book'] . ' ' . $parsed['chapter'];
 		}
+
 		$labels[] = $parsed['book'];
 
-		foreach ( $labels as $label ) {
-			$id = self::find( $label );
-			if ( $id ) {
-				return $id;
+		if ( ! $make ) {
+			// The closest hub that exists, which may be the book where the
+			// chapter has not been made yet.
+			foreach ( $labels as $label ) {
+				$id = self::find( $label );
+
+				if ( $id ) {
+					return $id;
+				}
 			}
+
+			return 0;
 		}
 
-		return 0;
+		/*
+		 * Built from the top down, so a chapter is made inside its book
+		 * rather than beside it.
+		 *
+		 * Every level, not the first one that happens to exist. Settling for
+		 * the book because the book was there is how a passage ends up beside
+		 * forty chapters instead of inside one of them.
+		 */
+		$parent = 0;
+
+		foreach ( array_reverse( $labels ) as $label ) {
+			$id = self::find( $label );
+
+			if ( ! $id ) {
+				$made = wp_insert_term( $label, self::TAXONOMY, [
+					'slug'   => Slug::from( $label ),
+					'parent' => $parent,
+				] );
+
+				$id = is_wp_error( $made )
+					? (int) $made->get_error_data( 'term_exists' )
+					: (int) $made['term_id'];
+			}
+
+			if ( ! $id ) {
+				return $parent;
+			}
+
+			$parent = $id;
+		}
+
+		return $parent;
 	}
 
 	/**
-	 * Fold every set of same-named passage terms into one.
+	 * Keep an address a term used to answer at.
+	 *
+	 * A term that is renamed takes a new slug with it, and the old address
+	 * is in somebody's bookmarks and in a search engine's index. Recorded
+	 * here, LegacyRedirects sends it to the page it became.
+	 *
+	 * @param int    $term_id The term as it is now.
+	 * @param string $slug    The address it used to answer at.
+	 * @return void
+	 */
+	public static function remember_slug( int $term_id, string $slug ): void {
+		$slug = trim( $slug );
+
+		if ( ! $term_id || '' === $slug ) {
+			return;
+		}
+
+		$term = get_term( $term_id, self::TAXONOMY );
+
+		if ( ! $term instanceof \WP_Term || $term->slug === $slug ) {
+			return;
+		}
+
+		$have = (array) get_term_meta( $term_id, self::RETIRED_SLUGS, false );
+
+		if ( in_array( $slug, $have, true ) ) {
+			return;
+		}
+
+		add_term_meta( $term_id, self::RETIRED_SLUGS, $slug );
+	}
+
+	/**
+	 * Fold every set of terms naming the same passage into one.
+	 *
+	 * Same passage, not same name: "Psalm 23" and "Psalms 23" are one
+	 * chapter written two ways, and grouped by name they stayed two pages
+	 * with half the sermons each.
 	 *
 	 * The survivor is the term at the passage's proper slug, else the one
 	 * placed in the hierarchy, else the oldest. Its sermons, children and
@@ -165,7 +256,7 @@ final class Terms {
 
 		$groups = [];
 		foreach ( $terms as $term ) {
-			$groups[ strtolower( trim( $term->name ) ) ][] = $term;
+			$groups[ strtolower( ScriptureParser::canonical( $term->name ) ) ][] = $term;
 		}
 
 		foreach ( $groups as $group ) {
@@ -286,7 +377,16 @@ final class Terms {
 	 * @param \WP_Term[] $group Same-named terms, oldest first.
 	 */
 	private static function pick_keeper( array $group ): \WP_Term {
-		$proper = Slug::from( $group[0]->name );
+		$name   = ScriptureParser::canonical( $group[0]->name );
+		$proper = Slug::from( $name );
+
+		// The one already carrying the proper name and address wins, so a
+		// merge does not hand the survivor a spelling to correct later.
+		foreach ( $group as $term ) {
+			if ( $term->name === $name && $term->slug === $proper ) {
+				return $term;
+			}
+		}
 
 		foreach ( $group as $term ) {
 			if ( $term->slug === $proper ) {

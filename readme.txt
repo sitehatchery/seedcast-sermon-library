@@ -3,7 +3,7 @@ Contributors: seedcast
 Tags: sermons, church, preaching, bible, audio
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 2.78.0
+Stable tag: 2.79.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -241,6 +241,12 @@ No. Sermons, series and speakers remain in the database.
 
 == Changelog ==
 
+= 2.79.0 =
+
+* Passages are filed under their chapter as they arrive. Chapters were only ever made by a rebuild run by hand, so every passage filed since the last one sat on its own at the root: on a library of a few years that was three hundred pages reachable from nowhere.
+* A passage is filed under the proper name of its book, whichever way it was written. Psalm 23 and Psalms 23 were two passages with a page each, holding half the sermons each.
+* A new Scripture Structure screen counts what is out of place and puts it right: renaming, folding a passage filed twice into one, and filing everything under its chapter. An address that changes still answers, and sermons keep every passage they had.
+
 = 2.78.0 =
 
 * A passage is filed once. Saving a sermon could create a second copy of a passage that already sat under its chapter, so one verse could end up with a dozen pages, each holding a sermon or two.
@@ -270,6 +276,10 @@ No. Sermons, series and speakers remain in the database.
 Complete historical changelog: see `changelog.txt`.
 
 == Upgrade Notice ==
+
+= 2.79.0 =
+
+Sermon Library > Scripture Structure puts your passages back under their chapters and settles Psalm against Psalms. Worth a look after upgrading.
 
 = 2.78.0 =
 

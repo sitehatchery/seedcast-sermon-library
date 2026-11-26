@@ -102,6 +102,24 @@ class ScriptureParser {
 	 * Extract canonical book name from a free-text reference like "John 3:16-17"
 	 */
 	public static function extract_book( string $reference ): ?string {
+		$split = self::split( $reference );
+
+		return $split ? $split['book'] : null;
+	}
+
+	/**
+	 * A reference in two pieces: the book it names, and what follows it.
+	 *
+	 * The book comes back under its one proper name while the tail is what was
+	 * actually written, so "Psalm 23:1", "Ps 23:1" and "Psalms 23:1" all give
+	 * Psalms and 23:1. A caller that rebuilt the tail by cutting the canonical
+	 * name's length off the front was cutting the wrong number of characters
+	 * from every reference whose book was written another way.
+	 *
+	 * @param string $reference A reference such as "1st John 4:7".
+	 * @return array{book:string, tail:string}|null Null where no book is named.
+	 */
+	public static function split( string $reference ): ?array {
 		$ref = trim( $reference );
 
 		// Handle numbered books: "1 John", "1John", "1st John", "First John"
@@ -128,12 +146,42 @@ class ScriptureParser {
 		}
 
 		foreach ( self::$sorted_keys as $key ) {
-			if ( strpos( $lower, $key ) === 0 ) {
-				return self::$book_map[ $key ];
+			if ( 0 === strpos( $lower, $key ) ) {
+				return [
+					'book' => self::$book_map[ $key ],
+
+					// Measured against what was written, not against the
+					// name it is being given.
+					'tail' => ltrim( substr( $ref, strlen( $key ) ), " 	.:," ),
+				];
 			}
 		}
 
 		return null;
+	}
+
+	/**
+	 * A reference under the book's proper name.
+	 *
+	 * "Psalm 23" and "Psalms 23" are the same chapter written two ways, and
+	 * a library that files them separately has two pages for it, each holding
+	 * half the sermons. What this plugin files goes through here first, so the
+	 * spelling somebody happened to type decides nothing.
+	 *
+	 * A reference naming no book is handed back as it came: it is not this
+	 * function's business to decide it is wrong.
+	 *
+	 * @param string $reference A reference as written.
+	 * @return string
+	 */
+	public static function canonical( string $reference ): string {
+		$split = self::split( $reference );
+
+		if ( null === $split ) {
+			return trim( $reference );
+		}
+
+		return '' === $split['tail'] ? $split['book'] : $split['book'] . ' ' . $split['tail'];
 	}
 
 	/**

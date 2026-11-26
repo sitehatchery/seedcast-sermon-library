@@ -1,6 +1,8 @@
 <?php
 namespace SeedcastSermonLibrary\Scripture;
 
+use SeedcastSermonLibrary\Slug;
+
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 /**
@@ -27,6 +29,106 @@ class Hierarchy {
 	 * @var string[]
 	 */
 	private const SINGLE_CHAPTER = [ 'Obadiah', 'Philemon', '2 John', '3 John', 'Jude' ];
+
+	/**
+	 * Put every passage under the book's proper name.
+	 *
+	 * A library collects spellings: Psalm and Psalms, Ps and Psa, 1st John
+	 * and 1 John. Each one filed a passage of its own, so a chapter could
+	 * have two pages with half the sermons each, and the one spelled the way
+	 * the plugin does not spell it sat outside the hierarchy entirely.
+	 *
+	 * Renaming is all this does. Where the rename leaves two terms with the
+	 * same name, Terms::merge_duplicates() folds them together afterwards,
+	 * which is the job it already does for every other way a library ends up
+	 * with the same passage twice.
+	 *
+	 * @param bool $dry_run Report only, write nothing.
+	 * @return array{renamed:int, names:array<string,string>}
+	 */
+	public static function tidy_names( bool $dry_run = true ): array {
+		$report = [ 'renamed' => 0, 'names' => [] ];
+
+		$terms = get_terms( [
+			'taxonomy'   => 'scsl_scripture',
+			'hide_empty' => false,
+		] );
+
+		if ( is_wp_error( $terms ) ) {
+			return $report;
+		}
+
+		foreach ( $terms as $term ) {
+			if ( in_array( strtolower( $term->name ), self::DEBRIS, true ) ) {
+				continue;
+			}
+
+			$proper = ScriptureParser::canonical( $term->name );
+
+			if ( $proper === $term->name || '' === $proper ) {
+				continue;
+			}
+
+			$report['names'][ $term->name ] = $proper;
+			$report['renamed']++;
+
+			if ( $dry_run ) {
+				continue;
+			}
+
+			/*
+			 * The slug moves with the name, and the old one is kept so the
+			 * address somebody has already linked to still arrives.
+			 */
+			$was = (string) $term->slug;
+
+			$done = wp_update_term( (int) $term->term_id, 'scsl_scripture', [
+				'name' => $proper,
+				'slug' => Slug::from( $proper ),
+			] );
+
+			if ( is_wp_error( $done ) ) {
+				$report['renamed']--;
+				unset( $report['names'][ $term->name ] );
+				continue;
+			}
+
+			Terms::remember_slug( (int) $term->term_id, $was );
+		}
+
+		return $report;
+	}
+
+	/**
+	 * Put the whole taxonomy back in order, in the order that works.
+	 *
+	 * Names first, because a passage spelled another way is a passage the
+	 * rest of this cannot recognize; then the duplicates that renaming has
+	 * just made visible; then the hierarchy itself; then the counts, which
+	 * every step before this one has changed.
+	 *
+	 * @param bool $dry_run Report only, write nothing.
+	 * @return array{names:array, merged:array, built:array, counted:int}
+	 */
+	public static function repair( bool $dry_run = true ): array {
+		/*
+		 * Folding first, renaming second.
+		 *
+		 * The other way round, a rename ran into the term it was about to
+		 * become a copy of, WordPress refused it, and the passage was left
+		 * under the wrong spelling for the rest of the pass.
+		 */
+		$merged = Terms::merge_duplicates( $dry_run );
+		$names  = self::tidy_names( $dry_run );
+		$built  = self::build( [ 'dry_run' => $dry_run ] );
+
+		return [
+			'names'   => $names,
+			'merged'  => $merged,
+			'built'   => $built,
+			'counted' => $dry_run ? 0 : self::recount(),
+		];
+	}
 
 	/**
 	 * Build the hierarchy.
@@ -186,14 +288,22 @@ class Hierarchy {
 			return null;
 		}
 
-		$book = ScriptureParser::extract_book( $name );
+		$split = ScriptureParser::split( $name );
 
-		if ( null === $book ) {
+		if ( null === $split ) {
 			return null;
 		}
 
-		// Whatever follows the book name; the first integer there is the chapter.
-		$tail    = trim( substr( $name, strlen( rtrim( $book ) ) ) );
+		/*
+		 * The book under its proper name, and what was written after it.
+		 *
+		 * Cut by the canonical name's length instead, "Psalm 23" lost a
+		 * character too few and "1st John 4:7" several too many, so the
+		 * chapter read out of the remainder was whatever happened to be
+		 * left standing.
+		 */
+		$book    = $split['book'];
+		$tail    = $split['tail'];
 		$chapter = null;
 
 		if ( preg_match( '/^[^0-9]*([0-9]+)/', $tail, $m ) && ! in_array( $book, self::SINGLE_CHAPTER, true ) ) {
@@ -204,7 +314,10 @@ class Hierarchy {
 		// verse portion. Those already are the pages we want; everything else
 		// is a verse-level term that hangs beneath them.
 		$label  = ( null === $chapter ) ? $book : $book . ' ' . $chapter;
-		$is_hub = ( $name === $label );
+
+		// Against the proper spelling, so "Psalm 23" is recognized as the
+		// chapter hub it is rather than filed as a passage inside itself.
+		$is_hub = ( ScriptureParser::canonical( $name ) === $label );
 
 		return [
 			'book'    => $book,

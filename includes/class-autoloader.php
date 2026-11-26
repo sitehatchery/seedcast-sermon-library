@@ -30,6 +30,7 @@ class Autoloader {
 		'AudioReclaim'          => 'class-audioreclaim.php',
 		'ServiceBulletin'       => 'class-servicebulletin.php',
 		'SermonsPage'           => 'class-sermonspage.php',
+		'ScriptureStructure'    => 'class-scripturestructure.php',
 		'ContentList'           => 'class-contentlist.php',
 		'Revisions'             => 'class-revisions.php',
 		'JsonImporter'          => 'class-jsonimporter.php',

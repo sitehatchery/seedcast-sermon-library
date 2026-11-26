@@ -2,6 +2,17 @@
 
 Complete historical changelog moved out of readme.txt to keep the WordPress.org readme concise.
 
+= 2.79.0 =
+
+**Scripture back in order**
+
+* A passage is filed under its chapter as it arrives. Chapters and books were only ever made by a rebuild somebody ran by hand, and the filing code looked hubs up without ever making one, so every passage filed since the last run sat at the root: three hundred and thirteen of them on a library of a few years, each its own page, reachable from nowhere in particular and counting for nothing on the book it belongs to.
+* A passage goes in under the proper name of its book, whatever was typed. A church writes Psalm 23 and this plugin's own list of books says Psalms, so the two were filed as different passages with a page each, holding half the sermons each, and the one spelled the way the plugin does not spell it sat outside the hierarchy as well.
+* Reading a reference now returns the book and what was written after it, rather than the book alone. Code that rebuilt the remainder by cutting the canonical name's length off the front was cutting the wrong number of characters from every reference whose book was written another way: a character too few from Psalm, several too many from 1st John.
+* Terms naming the same passage are folded together whichever way each was spelled, and the one already carrying the proper name and address is the one kept.
+* Sermon Library > Scripture Structure says how much of the Scripture is in that shape: how many passages sit outside their chapter, how many carry another spelling, how many are filed twice, and which terms name no book of the Bible at all and are therefore left alone. One button puts the lot right, and it can be pressed again safely.
+* An address that changes in the course of that is remembered, so a link somebody has already shared or a search engine has already indexed still arrives at the page it became.
+
 = 2.78.0 =
 
 **One passage, one page**
