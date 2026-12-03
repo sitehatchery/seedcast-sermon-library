@@ -3,7 +3,7 @@
  * Plugin Name: Seedcast Sermon Library
  * Plugin URI:  https://seedcast.ai/sermon-library
  * Description: A complete sermon series and content management system for churches. Manage sermons, series, speakers, transcripts, Bible studies, and more.
- * Version:     2.79.0
+ * Version:     2.80.0
  * Author:      Seedcast
  * Author URI:  https://seedcast.ai
  * License:     GPL-2.0-or-later
@@ -20,7 +20,7 @@ namespace SeedcastSermonLibrary;
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-define( 'SCSL_VERSION',          '2.79.0' );
+define( 'SCSL_VERSION',          '2.80.0' );
 define( 'SCSL_PLUGIN_FILE',      __FILE__ );
 define( 'SCSL_PLUGIN_DIR',       plugin_dir_path( __FILE__ ) );
 define( 'SCSL_PLUGIN_URL',       plugin_dir_url( __FILE__ ) );
@@ -113,6 +113,7 @@ final class SermonLibrary {
 		Topics\Indexing::init();
 		Frontend\LegacyRedirects::init();
 		( new Frontend\LlmsIndex() )->init();
+		( new Frontend\IndexPages() )->init();
 		( new Frontend\ViewCounter() )->init();
 
 		// What this plugin gives the AI Engine's assistant: its sermons, topics,
@@ -193,6 +194,10 @@ final class SermonLibrary {
 
 		Installer::migrate_theme_option();
 		Scripture\Terms::merge_duplicates_once();
+
+		// A release can add addresses (the /scripture/ and /topic/ index
+		// pages did), and an upload over the old files never reactivates.
+		update_option( 'scsl_flush_rewrite_rules', '1' );
 		update_option( 'scsl_migrated_version', SCSL_VERSION );
 
 	}

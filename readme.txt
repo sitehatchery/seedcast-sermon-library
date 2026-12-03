@@ -3,7 +3,7 @@ Contributors: seedcast
 Tags: sermons, church, preaching, bible, audio
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 2.79.0
+Stable tag: 2.80.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -241,6 +241,13 @@ No. Sermons, series and speakers remain in the database.
 
 == Changelog ==
 
+= 2.80.0 =
+
+* /scripture/ and /topic/ are pages now. Every passage page lived under /scripture/ and every topic under /topic/, but the address above them was a 404, so the passage pages had no parent and a reader who trimmed the address found nothing.
+* The Scripture index lists every book you have preached from in Bible order, by testament, with how many sermons draw on each and a link to every chapter with a page. The Topic index lists every topic with its count.
+* Each has an introduction you can write in Settings, used as its search description too, and a title, canonical address and structured data of its own, with or without an SEO plugin. Both are added to the Yoast page sitemap.
+* Passage and topic pages link up to their index in the breadcrumb.
+
 = 2.79.0 =
 
 * Passages are filed under their chapter as they arrive. Chapters were only ever made by a rebuild run by hand, so every passage filed since the last one sat on its own at the root: on a library of a few years that was three hundred pages reachable from nowhere.
@@ -276,6 +283,10 @@ No. Sermons, series and speakers remain in the database.
 Complete historical changelog: see `changelog.txt`.
 
 == Upgrade Notice ==
+
+= 2.80.0 =
+
+Adds index pages at /scripture/ and /topic/. Write their introductions under Sermon Library > Settings.
 
 = 2.79.0 =
 

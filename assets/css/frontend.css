@@ -2794,3 +2794,62 @@ button.scsl-btn--platform:hover {
 		padding: 1rem .9rem;
 	}
 }
+
+/* ── Index pages: /scripture/ and /topic/ ─── */
+.scsl-index__intro { max-width: 70ch; }
+.scsl-index__intro p { margin: 0 0 .6rem; }
+
+.scsl-index__group { margin: 2rem 0 0; }
+.scsl-index__group-title { margin: 0 0 1rem; }
+
+.scsl-index__books {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: .75rem;
+}
+
+.scsl-index__book {
+  padding: .85rem 1rem;
+  background: var(--sc-color-bg-subtle);
+  border: 1.5px solid var(--sc-color-border);
+  border-radius: var(--sc-radius);
+}
+
+.scsl-index__book-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.scsl-index__book-title a { color: var(--sc-color-text); text-decoration: none; }
+.scsl-index__book-title a:hover { color: var(--sc-color-accent); }
+.scsl-index__book-title .scsl-topic-pill__count { white-space: nowrap; }
+
+/* Chapters as small numbered links. Each is a page of its own, which is the
+   point: one click from here to any chapter this church has preached. */
+.scsl-index__chapters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem;
+  margin: .65rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.scsl-index__chapters a {
+  display: inline-block;
+  min-width: 2rem;
+  padding: .15rem .4rem;
+  border: 1px solid var(--sc-color-border);
+  border-radius: calc(var(--sc-radius) / 2);
+  color: var(--sc-color-muted);
+  font-size: .8rem;
+  text-align: center;
+  text-decoration: none;
+}
+.scsl-index__chapters a:hover {
+  border-color: var(--sc-color-accent);
+  color: var(--sc-color-accent);
+}

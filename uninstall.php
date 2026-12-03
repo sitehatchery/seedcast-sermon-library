@@ -33,6 +33,8 @@ $scsl_options = [
 	'scsl_show_topics_on_series',
 	'scsl_library_home',
 	'scsl_passage_pages',
+	'scsl_scripture_index_intro',
+	'scsl_topic_index_intro',
 	'scsl_bulletin_on_publish',
 	'scsl_bulletin_publish',
 	'scsl_show_related_on_topic',

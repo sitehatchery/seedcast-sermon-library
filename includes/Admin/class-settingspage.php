@@ -287,6 +287,13 @@ class SettingsPage {
 			] );
 		}
 
+		// Paragraphs, so the line breaks a church typed survive.
+		foreach ( \SeedcastSermonLibrary\Frontend\IndexPages::INTRO_OPTION as $intro_option ) {
+			register_setting( 'scsl_settings', $intro_option, [
+				'sanitize_callback' => 'sanitize_textarea_field',
+			] );
+		}
+
 		// A list rather than a string, so it needs its own sanitiser. Passing
 		// it through the text one above would turn the whole choice into the
 		// word "Array".
@@ -464,6 +471,40 @@ class SettingsPage {
 								<p class="description"><?php esc_html_e( 'On by default: these pages are how people searching for a verse rather than for a church find your teaching. Switched off, every reference links straight to your Bible site instead, the passage addresses stop answering, and the Scripture Summaries screen and the Scripture index shortcode go with them. Your sermons keep their passages either way, so nothing is lost by trying it.', 'seedcast-sermon-library' ); ?></p>
 							</td>
 						</tr>
+						<?php
+						$scsl_index_rows = [
+							'scripture' => [
+								__( 'Scripture index introduction', 'seedcast-sermon-library' ),
+								/* translators: %s: the address of the page, for example https://example.org/scripture/. */
+								__( 'A few sentences at the top of %s, the page that lists every book of the Bible you have preached from. Also used as its description in search results. Leave empty for the default shown.', 'seedcast-sermon-library' ),
+							],
+							'topic'     => [
+								__( 'Topic index introduction', 'seedcast-sermon-library' ),
+								/* translators: %s: the address of the page, for example https://example.org/topic/. */
+								__( 'A few sentences at the top of %s, the page that lists every topic. Also used as its description in search results. Leave empty for the default shown.', 'seedcast-sermon-library' ),
+							],
+						];
+
+						foreach ( $scsl_index_rows as $scsl_index => $scsl_index_text ) :
+							$scsl_index_option = \SeedcastSermonLibrary\Frontend\IndexPages::INTRO_OPTION[ $scsl_index ];
+							$scsl_index_url    = \SeedcastSermonLibrary\Frontend\IndexPages::url( $scsl_index );
+							?>
+							<tr>
+								<th><label for="<?php echo esc_attr( $scsl_index_option ); ?>"><?php echo esc_html( $scsl_index_text[0] ); ?></label></th>
+								<td>
+									<textarea id="<?php echo esc_attr( $scsl_index_option ); ?>" name="<?php echo esc_attr( $scsl_index_option ); ?>" rows="3" class="large-text"
+											  placeholder="<?php echo esc_attr( \SeedcastSermonLibrary\Frontend\IndexPages::default_intro( $scsl_index ) ); ?>"><?php echo esc_textarea( (string) get_option( $scsl_index_option, '' ) ); ?></textarea>
+									<p class="description">
+										<?php
+										printf(
+											esc_html( $scsl_index_text[1] ),
+											'<a href="' . esc_url( $scsl_index_url ) . '" target="_blank" rel="noopener">' . esc_html( $scsl_index_url ) . '</a>'
+										);
+										?>
+									</p>
+								</td>
+							</tr>
+						<?php endforeach; ?>
 						<tr>
 							<th><?php esc_html_e( 'Show topics on a sermon', 'seedcast-sermon-library' ); ?></th>
 							<td>

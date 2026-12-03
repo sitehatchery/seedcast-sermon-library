@@ -2,6 +2,19 @@
 
 Complete historical changelog moved out of readme.txt to keep the WordPress.org readme concise.
 
+= 2.80.0 =
+
+**A page above the passages**
+
+* /scripture/ answers with an index of the Bible as this church has preached it: the books in canonical order under Old and New Testament, only those with sermons, each with a count and a row of its chapters. Every passage page sat under that address while the address itself was a 404, which left two thousand pages with no parent for a crawler to find them from and nothing for a reader who trimmed a URL to see what else there was.
+* Counts are taken from the sermons, not from the stored term counts, which WordPress resets to direct assignments whenever a sermon is saved: a book would otherwise claim three sermons with forty in its chapters. The list is cached and rebuilt when a sermon or a passage changes.
+* /topic/ answers the same way, with every topic in alphabetical order and its count, in the pills the topic list shortcode already draws.
+* Both are routes rather than pages to create, so every library has them. A church with a real page at either address keeps it.
+* Each page has an introduction the church can write under Settings, a plain default until it does. It is the search description as well.
+* Title, description and canonical are set for Yoast and written by the plugin itself where no SEO plugin is active, so neither page is mistaken for the home page. Each carries a CollectionPage listing what it links to, and both are added to the Yoast page sitemap.
+* Breadcrumbs on passage and topic pages now pass through the index: Sermon Library / Scripture / Romans / Romans 8.
+* Rewrite rules are rebuilt on every upgrade, so a release that adds an address works after an upload over the old files.
+
 = 2.79.0 =
 
 **Scripture back in order**

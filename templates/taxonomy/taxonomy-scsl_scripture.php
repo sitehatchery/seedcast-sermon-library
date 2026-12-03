@@ -121,6 +121,8 @@ wp_enqueue_style( 'scsl-frontend' );
 		<ol class="sc-breadcrumb__list">
 			<li><a href="<?php echo esc_url( scsl_library_home() ); ?>"><?php esc_html_e( 'Sermon Library', 'seedcast-sermon-library' ); ?></a></li>
 			<li aria-hidden="true" class="sc-breadcrumb__sep">/</li>
+			<li><a href="<?php echo esc_url( \SeedcastSermonLibrary\Frontend\IndexPages::url( 'scripture' ) ); ?>"><?php esc_html_e( 'Scripture', 'seedcast-sermon-library' ); ?></a></li>
+			<li aria-hidden="true" class="sc-breadcrumb__sep">/</li>
 
 			<?php if ( $scsl_book_term instanceof \WP_Term && ! $scsl_is_book ) : ?>
 				<li><a href="<?php echo esc_url( get_term_link( $scsl_book_term ) ); ?>"><?php echo esc_html( $scsl_book_term->name ); ?></a></li>
