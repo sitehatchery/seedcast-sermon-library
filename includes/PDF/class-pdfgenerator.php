@@ -78,11 +78,11 @@ class PDFGenerator {
 		switch ( $asset ) {
 			case 'article':
 				$title   = get_post_meta( $post_id, '_scsl_article_title', true ) ?: $post->post_title;
-				$content = $header . wp_kses_post( get_post_meta( $post_id, '_scsl_article_body', true ) );
+				$content = $header . wpautop( wp_kses_post( get_post_meta( $post_id, '_scsl_article_body', true ) ) );
 				break;
 			case 'bible_study':
 				$title   = $post->post_title . ': ' . __( 'Bible Study', 'seedcast-sermon-library' );
-				$content = $header . wp_kses_post( get_post_meta( $post_id, '_scsl_bible_study', true ) );
+				$content = $header . wpautop( wp_kses_post( get_post_meta( $post_id, '_scsl_bible_study', true ) ) );
 				break;
 			case 'transcript':
 				$title   = $post->post_title . ': ' . __( 'Transcript', 'seedcast-sermon-library' );
@@ -104,7 +104,7 @@ class PDFGenerator {
 			] );
 			$site_name = get_bloginfo( 'name' );
 			$html  = '<!DOCTYPE html><html><head><meta charset="UTF-8">';
-			$html .= '<style>body{font-family:helvetica,sans-serif;font-size:13px;line-height:1.7;color:#1f2937;}h1{font-size:22px;color:#1a1a2e;}h2{font-size:16px;color:#1a1a2e;margin-top:24px;}p{margin:0 0 12px;}.site-name{font-size:11px;color:#9ca3af;margin-bottom:24px;}.divider{border:none;border-top:1px solid #e5e7eb;margin:16px 0;}</style>';
+			$html .= '<style>body{font-family:helvetica,sans-serif;font-size:13px;line-height:1.7;color:#1f2937;}h1{font-size:22px;color:#1a1a2e;}h2{font-size:16px;color:#1a1a2e;margin-top:24px;}p{margin:0 0 12px;}.site-name{font-size:11px;color:#9ca3af;margin-bottom:24px;}.divider{border:none;border-top:1px solid #e5e7eb;margin:16px 0;}h1,h2,h3{page-break-after:avoid;}p,li{page-break-inside:avoid;orphans:3;widows:3;}</style>';
 			$html .= '</head><body>';
 			$html .= '<div class="site-name">' . esc_html( $site_name ) . '</div>';
 			$html .= '<h1>' . esc_html( $title ) . '</h1><hr class="divider">';
@@ -127,7 +127,7 @@ class PDFGenerator {
 		<head>
 			<meta charset="UTF-8">
 			<title><?php echo esc_html( $title ); ?></title>
-			<style>body{font-family:Georgia,serif;font-size:14px;line-height:1.8;color:#1f2937;max-width:720px;margin:40px auto;padding:0 20px;}h1{font-size:24px;color:#1a1a2e;}h2{font-size:18px;color:#1a1a2e;margin-top:2em;}h3{font-size:15px;}.site{font-size:12px;color:#9ca3af;margin-bottom:2em;}hr{border:none;border-top:1px solid #e5e7eb;margin:1.5em 0;}@media print{.no-print{display:none;}}</style>
+			<style>body{font-family:Georgia,serif;font-size:14px;line-height:1.8;color:#1f2937;max-width:720px;margin:40px auto;padding:0 20px;}h1{font-size:24px;color:#1a1a2e;}h2{font-size:18px;color:#1a1a2e;margin-top:2em;}h3{font-size:15px;}.site{font-size:12px;color:#9ca3af;margin-bottom:2em;}hr{border:none;border-top:1px solid #e5e7eb;margin:1.5em 0;}@page{margin:18mm;}@media print{.no-print{display:none;}body{margin:0;max-width:none;padding:0;font-size:12pt;}h1,h2,h3{page-break-after:avoid;break-after:avoid;}p,li,blockquote{page-break-inside:avoid;break-inside:avoid;orphans:3;widows:3;}}</style>
 		</head>
 		<body>
 			<div class="no-print" style="background:#f3f4f6;padding:12px 16px;margin-bottom:24px;border-radius:6px;font-family:sans-serif;font-size:13px;">
