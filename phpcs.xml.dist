@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<ruleset name="seedcast-sermon-library">
+	<description>Lint config for seedcast-sermon-library. Run from the plugin folder: see seedcast-suite/tools/README.md.</description>
+
+	<file>.</file>
+
+	<rule ref="../tools/wpcs/seedcast.xml"/>
+
+	<rule ref="WordPress.WP.I18n">
+		<properties>
+			<property name="text_domain" type="array">
+				<element value="seedcast-sermon-library"/>
+			</property>
+		</properties>
+	</rule>
+
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
+		<properties>
+			<property name="prefixes" type="array">
+				<element value="scsl"/>
+				<element value="seedcast"/>
+			</property>
+		</properties>
+	</rule>
+
+	<config name="minimum_wp_version" value="6.2"/>
+</ruleset>
