@@ -2,6 +2,10 @@
 
 Complete historical changelog moved out of readme.txt to keep the WordPress.org readme concise.
 
+= 2.80.4 =
+
+* Updated the shared library to 1.30.1. The Completeness report and the library score above your sermon list now read what they need in a handful of queries rather than one for every sermon. On a library of 147 sermons the three figures on that screen took 321 queries between them and now take 39, which is the difference between a screen that waits on the database and one that does not.
+
 = 2.80.3 =
 
 **The review release: what the pages were leaving out, and what they were paying for**

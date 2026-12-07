@@ -3,7 +3,7 @@ Contributors: seedcast
 Tags: sermons, church, preaching, bible, audio
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 2.80.3
+Stable tag: 2.80.4
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -245,6 +245,10 @@ No. Sermons, series and speakers remain in the database. Deleting the plugin rem
 
 == Changelog ==
 
+= 2.80.4 =
+
+* Updated the shared library to 1.30.1. The Completeness report and the library score above your sermon list now read what they need in a handful of queries rather than one for every sermon. On a library of 147 sermons the three figures on that screen took 321 queries between them and now take 39, which is the difference between a screen that waits on the database and one that does not.
+
 = 2.80.3 =
 
 * A sermon saved with no recorded date appears in your lists again. Every list, archive and the podcast feed sorts by that date, and a sermon with nothing in the field was left out of them altogether rather than sorted last: published, reachable at its own address, and missing from its series page, its speaker page and the feed. Existing sermons are put right on upgrade.
@@ -323,6 +327,10 @@ No. Sermons, series and speakers remain in the database. Deleting the plugin rem
 Complete historical changelog: see `changelog.txt`.
 
 == Upgrade Notice ==
+
+= 2.80.4 =
+
+The Completeness report and the library score read the database in a handful of queries instead of one per sermon.
 
 = 2.80.3 =
 

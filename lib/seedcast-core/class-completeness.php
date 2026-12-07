@@ -67,6 +67,18 @@ final class Completeness {
 	private const ARCHIVE_TTL = 900;
 
 	/**
+	 * How many items are primed at a time.
+	 *
+	 * This is a memory ceiling, not a round number. A batch holds one result
+	 * set of that many posts' content and meta at once, on top of the object
+	 * cache, and a sermon carrying a transcript is not a small row: measured
+	 * on a real library it costs roughly 100 KB an item, so fifty is about
+	 * five megabytes however large the library is. Two hundred measured at
+	 * twenty, for four queries fewer on a library of 147. Not worth it.
+	 */
+	private const PRIME_BATCH = 50;
+
+	/**
 	 * Cron hook that closes finished weeks.
 	 */
 	public const CRON_HOOK = 'seedcast_completeness_rollup';
@@ -360,6 +372,44 @@ final class Completeness {
 	}
 
 	/**
+	 * Prime the caches a per-item loop is about to read.
+	 *
+	 * Every query in this class asks for ids, which is what keeps a library
+	 * of two thousand items out of memory. It also means WordPress primed
+	 * nothing: the first read of each item's meta, terms or post row went to
+	 * the database on its own, so scoring a library cost a query per item,
+	 * several times over on the screens that also want a title and a date.
+	 *
+	 * What ends up in the object cache is the same either way, because
+	 * get_post_meta() loads every key for a post the first time any one of
+	 * them is read. The one new cost is the batch's own result set, held
+	 * alongside that cache while it is being read, which is what PRIME_BATCH
+	 * is sized to bound.
+	 *
+	 * Terms are primed as well because a field's own test is the plugin's
+	 * code and may read anything. Sermon Library's featured-image test is the
+	 * case in point: it runs through an image fallback that looks at the
+	 * sermon's series. update_object_term_cache() stops at the door for a
+	 * post type with no taxonomies, so nothing is spent where nothing is
+	 * read.
+	 *
+	 * @param array<int, int> $ids Post IDs.
+	 * @return void
+	 */
+	private static function prime( array $ids ): void {
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
+
+		// One item costs the same either way, so there is nothing to save.
+		if ( count( $ids ) < 2 ) {
+			return;
+		}
+
+		foreach ( array_chunk( $ids, self::PRIME_BATCH ) as $batch ) {
+			_prime_post_caches( $batch, true, true );
+		}
+	}
+
+	/**
 	 * Integer percentage, guarding division by zero.
 	 *
 	 * @param int $have  Satisfied weight.
@@ -428,6 +478,8 @@ final class Completeness {
 
 		$seen_key = (string) $definition['seen_meta'];
 
+		self::prime( $ids );
+
 		return array_values(
 			array_filter(
 				$ids,
@@ -482,6 +534,8 @@ final class Completeness {
 		$compre   = 0;
 		$compre_c = 0;
 		$items    = array();
+
+		self::prime( $ids );
 
 		foreach ( $ids as $id ) {
 			$score     = self::score_item( $source, $id );
@@ -899,6 +953,8 @@ final class Completeness {
 		$complete = 0;
 		$undated  = 0;
 
+		self::prime( $ids );
+
 		foreach ( $ids as $id ) {
 			$score     = self::score_item( $source, $id );
 			$overall  += $score['overall'];
@@ -1005,6 +1061,8 @@ final class Completeness {
 		$items     = array();
 		$date_meta = (string) $definition['date_meta'];
 
+		self::prime( $ids );
+
 		foreach ( $ids as $id ) {
 			$score = self::score_item( $source, $id );
 
@@ -1082,6 +1140,8 @@ final class Completeness {
 		}
 
 		$gaps = array();
+
+		self::prime( $ids );
 
 		foreach ( $ids as $id ) {
 			$id        = (int) $id;
@@ -1224,8 +1284,11 @@ final class Completeness {
 		$seen_key = (string) $definition['seen_meta'];
 		$eligible = array();
 		$pending  = 0;
+		$ids      = array_map( 'intval', (array) $query->posts );
 
-		foreach ( array_map( 'intval', (array) $query->posts ) as $id ) {
+		self::prime( $ids );
+
+		foreach ( $ids as $id ) {
 			$seen = trim( (string) get_post_meta( $id, $seen_key, true ) );
 
 			// No stamp, or first seen before measurement: not ours to judge.
