@@ -3,7 +3,7 @@ Contributors: seedcast
 Tags: sermons, church, preaching, bible, audio
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 2.80.4
+Stable tag: 2.81.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -114,7 +114,7 @@ Sermon Library imports from Sermon Manager, Sermon Works, Mattytap Sermons and S
 
 For supported WordPress plugins, the importer reads sermon data already on your site, shows you what it found and lets you review it before anything is written. Original plugin data is left untouched. It can also identify duplicate speaker names and help you consolidate them during migration.
 
-Series Engine imports from CSV with a review and mapping step before anything is created.
+Series Engine imports from CSV with a review and mapping step before anything is created. Large imports run in steps and can be carried on if they stop part way.
 
 = Audio Feed is built in =
 
@@ -212,6 +212,10 @@ Yes. Disable Show completeness scores under Settings > Display. Weekly scores co
 
 Yes. Sermon Library imports directly from Sermon Manager, Sermon Works and Mattytap Sermons, and imports Series Engine data from CSV. Existing plugin data is not modified.
 
+= What happens if a big import stops part way through? =
+
+It carries on. An import is brought in twenty sermons at a time and the screen keeps track of how far it has got, so a dropped connection, a closed tab or a host time limit stops it rather than losing it. Go back to Sermon Library > Import / Export and it will say what is half done and offer to carry on from there. Nothing is imported twice.
+
 = Can visitors download written sermon content? =
 
 Yes. Transcripts, articles, Bible studies and sermon notes each have a PDF download button.
@@ -244,6 +248,13 @@ No. Sermons, series and speakers remain in the database. Deleting the plugin rem
 8. Completeness drill-down showing what needs work
 
 == Changelog ==
+
+= 2.81.0 =
+
+* A large import no longer has to finish in one go. Twenty sermons come in per step, the screen shows how far it has got, and if the connection drops, the tab is closed or the step runs out of time, the Import screen says what is half done and offers to carry on from exactly where it stopped. Nothing is brought in twice. Both the Seedcast JSON import and the Series Engine CSV import work this way.
+* A Series Engine import no longer downloads speaker photos while you wait. They arrive over the following minutes, as sermon images already did, and a photo that cannot be downloaded no longer takes the rest of the step down with it.
+* Fixed Series Engine imports skipping most speaker photos. The check for "does this speaker already have a photo" was answered by the plugin's own fallback image, so a speaker with no photo of their own looked like they had one.
+* The Import screen does one import at a time and says so, rather than letting a second start on top of the first and both write the same sermons.
 
 = 2.80.4 =
 
@@ -327,6 +338,10 @@ No. Sermons, series and speakers remain in the database. Deleting the plugin rem
 Complete historical changelog: see `changelog.txt`.
 
 == Upgrade Notice ==
+
+= 2.81.0 =
+
+Large imports can now be carried on if they stop part way. Series Engine imports no longer skip most speaker photos.
 
 = 2.80.4 =
 

@@ -21,12 +21,42 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 class SeriesEngineRunner {
 
-	public function run_import( string $csv, array $series_map, bool $dry_run, string $duplicate ): array {
-		$log    = [];
-		$counts = [ 'speakers' => 0, 'series' => 0, 'topics' => 0, 'sermons' => 0, 'skipped' => 0, 'errors' => 0 ];
-		$mode   = $dry_run ? '[DRY RUN] ' : '';
+	/**
+	 * How many messages one batch writes.
+	 *
+	 * The same twenty the Sermon Manager migration and the JSON import use,
+	 * for the same reason: a batch that finishes well inside any host's
+	 * limits, without turning a few hundred sermons into a few hundred round
+	 * trips.
+	 */
+	public const BATCH = 20;
 
-		$data = $this->parse_csv( $csv );
+	/**
+	 * The totals an import reports, at zero.
+	 *
+	 * @return array<string, int>
+	 */
+	public static function fresh_counts(): array {
+		return [ 'speakers' => 0, 'series' => 0, 'topics' => 0, 'sermons' => 0, 'skipped' => 0, 'errors' => 0 ];
+	}
+
+	/**
+	 * Everything a sermon needs to exist before it can be imported.
+	 *
+	 * Topics, speakers and series, in that order, and the maps a message uses
+	 * to find them. Runs once per import: a message pass that ran this again
+	 * would look every speaker up a second time and, worse, would have to
+	 * agree with itself about which series the church chose to skip.
+	 *
+	 * @param array  $data       Parsed CSV sections.
+	 * @param array  $series_map The church's series decisions, keyed by SE series ID.
+	 * @param bool   $dry_run    Report without writing.
+	 * @param array  $counts     Running totals, by reference.
+	 * @param array  $log        Running log, by reference.
+	 * @return array{topics: array, speakers: array, series: array}
+	 */
+	public function prepare( array $data, array $series_map, bool $dry_run, array &$counts, array &$log ): array {
+		$mode = $dry_run ? '[DRY RUN] ' : '';
 
 		// ── Topics ───────────────────────────────────────────────────────
 		$log[]     = '── Topics ──';
@@ -123,6 +153,43 @@ class SeriesEngineRunner {
 			}
 		}
 
+		return [
+			'topics'   => $topic_map,
+			'speakers' => $speaker_name_map,
+			'series'   => $series_wp,
+		];
+	}
+
+	/**
+	 * Import a run of messages.
+	 *
+	 * The slice is the batch. Everything this needs beyond the messages
+	 * themselves is either in the parsed CSV, which is read back from the
+	 * stored file each time, or in the maps that prepare() worked out once.
+	 *
+	 * The relationship indexes are rebuilt here rather than carried on the
+	 * job. They are a few arrays of integers built from data already in hand,
+	 * so building them is cheaper than storing them and cannot drift from the
+	 * file the way a stored copy could.
+	 *
+	 * @param array  $data       Parsed CSV sections.
+	 * @param array  $maps       What prepare() returned.
+	 * @param array  $series_map The church's series decisions.
+	 * @param bool   $dry_run    Report without writing.
+	 * @param string $duplicate  'skip' or 'overwrite'.
+	 * @param int    $offset     First message to do.
+	 * @param int    $limit      How many to do.
+	 * @param array  $counts     Running totals, by reference.
+	 * @param array  $log        Running log, by reference.
+	 * @return void
+	 */
+	public function import_messages( array $data, array $maps, array $series_map, bool $dry_run, string $duplicate, int $offset, int $limit, array &$counts, array &$log ): void {
+		$mode = $dry_run ? '[DRY RUN] ' : '';
+
+		$topic_map        = (array) ( $maps['topics'] ?? [] );
+		$speaker_name_map = (array) ( $maps['speakers'] ?? [] );
+		$series_wp        = (array) ( $maps['series'] ?? [] );
+
 		// ── Build relationship indexes ────────────────────────────────────
 		$msg_topics   = [];
 		foreach ( $data['mtm'] as $r ) { $msg_topics[ $r[1] ][]  = $r[2]; } // r[1]=message_id, r[2]=topic_id
@@ -141,6 +208,8 @@ class SeriesEngineRunner {
 
 		$file_idx  = [];
 		foreach ( $data['file'] as $r ) { $file_idx[ $r[0] ] = [ 'label' => $r[1] ?? '', 'url' => $r[2] ?? '' ]; }
+
+		$data['message'] = array_slice( $data['message'], $offset, $limit );
 
 		// ── Sermons ───────────────────────────────────────────────────────
 		$log[] = '';
@@ -359,10 +428,19 @@ class SeriesEngineRunner {
 				update_post_meta( $post_id, '_scsl_notes_files', $notes_files );
 			}
 
-			// Speaker photo → download and set as speaker featured image
-			if ( $speaker_id && $speaker_photo && ! has_post_thumbnail( $speaker_id ) ) {
-				$attachment_id = $this->sideload_image( $speaker_photo, $speaker_id );
-				if ( $attachment_id ) set_post_thumbnail( $speaker_id, $attachment_id );
+			/*
+			 * Speaker photo, noted rather than fetched. Downloading a file
+			 * from another site and building every thumbnail size from it was
+			 * the slowest thing in this loop, and a photo that fails to
+			 * download is no reason for the batch carrying it to fail.
+			 *
+			 * has_post_thumbnail() is not the question to ask either: this
+			 * plugin's own image fallback answers it, so a speaker with no
+			 * photo of their own reports having one and the real photo was
+			 * quietly skipped.
+			 */
+			if ( $speaker_id && $speaker_photo ) {
+				\SeedcastSermonLibrary\Import\PendingImages::queue( (int) $speaker_id, $speaker_photo );
 			}
 
 			// Taxonomies
@@ -376,15 +454,62 @@ class SeriesEngineRunner {
 			 */
 			\SeedcastSermonLibrary\Scripture\SermonPassages::file( $post_id );
 		}
+	}
 
-		$summary = $dry_run
-			? sprintf( 'Dry run complete: would import: %d sermons, %d speakers, %d series, %d topics.',
-				$counts['sermons'], $counts['speakers'], $counts['series'], $counts['topics'] )
-			: sprintf( 'Import complete: created: %d sermons, %d speakers, %d series, %d topics. Skipped: %d. Errors: %d.',
-				$counts['sermons'], $counts['speakers'], $counts['series'], $counts['topics'], $counts['skipped'], $counts['errors'] );
+	/**
+	 * How the import reads when it is over.
+	 *
+	 * @param array $counts  Final totals.
+	 * @param bool  $dry_run Whether anything was written.
+	 * @return string
+	 */
+	public static function summary( array $counts, bool $dry_run ): string {
+		return $dry_run
+			? sprintf(
+				'Dry run complete: would import: %d sermons, %d speakers, %d series, %d topics.',
+				$counts['sermons'],
+				$counts['speakers'],
+				$counts['series'],
+				$counts['topics']
+			)
+			: sprintf(
+				'Import complete: created: %d sermons, %d speakers, %d series, %d topics. Skipped: %d. Errors: %d.',
+				$counts['sermons'],
+				$counts['speakers'],
+				$counts['series'],
+				$counts['topics'],
+				$counts['skipped'],
+				$counts['errors']
+			);
+	}
+
+	/**
+	 * Run a whole CSV in one request.
+	 *
+	 * Kept for a caller that has a small file and wants it done, and for the
+	 * dry run, which writes nothing and has no reason to be batched. The
+	 * screen itself goes through prepare() and import_messages() so that a
+	 * real import can stop and carry on.
+	 *
+	 * @param array|string $csv        Raw CSV, or already-parsed sections.
+	 * @param array        $series_map The church's series decisions.
+	 * @param bool         $dry_run    Report without writing.
+	 * @param string       $duplicate  'skip' or 'overwrite'.
+	 * @return array{summary: string, log: string, counts: array}
+	 */
+	public function run_import( $csv, array $series_map, bool $dry_run, string $duplicate ): array {
+		$log    = [];
+		$counts = self::fresh_counts();
+		$data   = is_array( $csv ) ? $csv : $this->parse_csv( (string) $csv );
+
+		$maps = $this->prepare( $data, $series_map, $dry_run, $counts, $log );
+
+		$this->import_messages( $data, $maps, $series_map, $dry_run, $duplicate, 0, count( $data['message'] ), $counts, $log );
+
+		$summary = self::summary( $counts, $dry_run );
 
 		$log[] = '';
-		$log[] = '══ ' . $summary . ' ══';
+		$log[] = '╚═ ' . $summary . ' ═╝';
 
 		return [ 'summary' => $summary, 'log' => implode( "\n", $log ), 'counts' => $counts ];
 	}
@@ -406,16 +531,6 @@ class SeriesEngineRunner {
 			}
 		}
 		return $data;
-	}
-
-	private function sideload_image( string $url, int $post_id ): int {
-		if ( ! function_exists( 'media_sideload_image' ) ) {
-			require_once ABSPATH . 'wp-admin/includes/media.php';
-			require_once ABSPATH . 'wp-admin/includes/file.php';
-			require_once ABSPATH . 'wp-admin/includes/image.php';
-		}
-		$result = media_sideload_image( $url, $post_id, null, 'id' );
-		return is_wp_error( $result ) ? 0 : (int) $result;
 	}
 
 	private function extract_youtube_url( string $embed ): string {

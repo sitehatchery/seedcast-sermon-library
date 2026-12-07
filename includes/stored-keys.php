@@ -62,6 +62,9 @@ return [
 		'scsl_sections_in_use',
 		'scsl_sections_known',
 
+		// The import in hand, when one was left part way through.
+		'scsl_import_job',
+
 		// Scripture.
 		'scsl_bible_provider',
 		'scsl_bible_translation',

@@ -10,6 +10,7 @@
 
 namespace SeedcastSermonLibrary\Admin;
 
+use SeedcastSermonLibrary\Import\Job;
 use SeedcastSermonLibrary\Import\PendingImages;
 
 if ( ! defined( 'ABSPATH' ) ) exit;
@@ -20,10 +21,21 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 class JsonImporter {
 
 	/**
+	 * How many sermons one batch writes.
+	 *
+	 * The same twenty the Sermon Manager migration uses. Small enough that a
+	 * batch finishes well inside any host's limits, large enough that a few
+	 * hundred sermons is a short wait rather than a hundred round trips.
+	 */
+	public const BATCH = 20;
+
+	/**
 	 * Register hooks.
 	 */
 	public function init(): void {
-		add_action( 'admin_post_scsl_json_import', [ $this, 'handle_import' ] );
+		add_action( 'admin_post_scsl_json_import',        [ $this, 'handle_import' ] );
+		add_action( 'admin_post_scsl_json_import_resume', [ $this, 'handle_resume' ] );
+		add_action( 'wp_ajax_scsl_json_import_batch',     [ $this, 'ajax_batch' ] );
 	}
 
 	/**
@@ -33,8 +45,24 @@ class JsonImporter {
 		?>
 		<div class="scsl-import-section">
 			<h2><?php esc_html_e( 'Import from Seedcast JSON Export', 'seedcast-sermon-library' ); ?></h2>
+			<?php
+			/*
+			 * One import at a time, so while one is open the form that would
+			 * start a second is not offered. The progress panel at the top of
+			 * the screen is the thing to read instead.
+			 */
+			if ( Job::current() ) {
+				?>
+				<p>
+					<?php esc_html_e( 'An import is already part way through. Carry it on or discard it at the top of this screen before starting another.', 'seedcast-sermon-library' ); ?>
+				</p>
+			</div>
+				<?php
+				return;
+			}
+			?>
 			<p>
-				<?php esc_html_e( 'Upload a JSON file previously exported from Sermon Library. This will import topics, speakers, series, and sermons: skipping any that already exist (matched by slug).', 'seedcast-sermon-library' ); ?>
+				<?php esc_html_e( 'Upload a JSON file previously exported from Sermon Library. This will import topics, speakers, series, and sermons: skipping any that already exist (matched by slug). A large file is brought in a batch at a time and can be carried on if it stops.', 'seedcast-sermon-library' ); ?>
 			</p>
 
 			<div id="scsl-json-import-result" style="display:none;margin-bottom:1rem;padding:1rem;background:#f0f6fc;border-left:4px solid #2271b1;border-radius:3px;"></div>
@@ -122,13 +150,17 @@ class JsonImporter {
 		}
 
 		/*
-		 * However long it takes. There is no telling in advance how big the
-		 * file is, and a half-finished import is worse than a slow one: it
-		 * leaves a library that looks imported and is not, with nothing to say
-		 * where it stopped.
+		 * One import at a time. Two of them writing sermons at once would
+		 * race over the same slugs, and the one that lost would quietly
+		 * create second copies of what the other had just brought in.
 		 */
-		if ( function_exists( 'set_time_limit' ) ) {
-			@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_set_time_limit -- Hosts that forbid it raise a warning and keep their own limit, which is the right outcome either way.
+		$running = Job::current();
+		if ( $running ) {
+			wp_die(
+				esc_html__( 'An import is already part way through. Finish it or discard it on the Import screen first.', 'seedcast-sermon-library' ),
+				'',
+				[ 'back_link' => true ]
+			);
 		}
 
 		// Validate upload
@@ -136,43 +168,57 @@ class JsonImporter {
 			wp_die( esc_html__( 'No file uploaded.', 'seedcast-sermon-library' ) );
 		}
 
-		$file     = $_FILES['scsl_json_file']; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- An upload, not a value: the path is confirmed with is_uploaded_file() below and nothing here is printed or stored.
+		$file     = $_FILES['scsl_json_file']; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- An upload, not a value: the path is confirmed with is_uploaded_file() inside Job::keep_upload() and nothing here is printed or stored.
 		$tmp_path = $file['tmp_name'];
 
-		if ( ! is_uploaded_file( $tmp_path ) ) {
-			wp_die( esc_html__( 'Invalid file upload.', 'seedcast-sermon-library' ) );
+		/*
+		 * Kept before it is read. The import is done a batch at a time now,
+		 * and PHP deletes an upload's temporary file at the end of the
+		 * request that received it, so the second batch would have nothing
+		 * left to read from.
+		 */
+		$kept = Job::keep_upload( $tmp_path, 'json' );
+		if ( '' === $kept ) {
+			wp_die( esc_html__( 'The uploaded file could not be read.', 'seedcast-sermon-library' ) );
 		}
 
-		// Read and decode JSON
-		$raw = file_get_contents( $tmp_path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
-		if ( ! $raw ) {
-			wp_die( esc_html__( 'Could not read the uploaded file.', 'seedcast-sermon-library' ) );
-		}
+		$raw  = Job::contents( [ 'file' => $kept ] );
+		$data = '' === $raw ? null : json_decode( $raw, true );
 
-		$data = json_decode( $raw, true );
 		if ( ! is_array( $data ) || empty( $data['format'] ) || $data['format'] !== 'seedcast-sermon-library' ) {
+			Job::discard();
 			wp_die( esc_html__( 'Invalid export file. Please upload a file exported from Sermon Library.', 'seedcast-sermon-library' ) );
 		}
 
 		$duplicate      = isset( $_POST['scsl_duplicate'] ) && sanitize_key( $_POST['scsl_duplicate'] ) === 'update' ? 'update' : 'skip';
 		$import_images  = isset( $_POST['scsl_import_images'] ) && '1' === sanitize_key( $_POST['scsl_import_images'] );
 
-		$result = $this->run_import( $data, $duplicate, $import_images );
+		$job = Job::create(
+			'json',
+			$kept,
+			[
+				'duplicate' => $duplicate,
+				'images'    => $import_images,
+			],
+			count( (array) ( $data['sermons'] ?? [] ) )
+		);
 
-		// Flush rewrite rules
-		flush_rewrite_rules();
+		$this->raise_limits();
 
-		// Redirect with results
-		wp_safe_redirect( add_query_arg( [
-			'page'              => 'seedcast-sermon-library-import',
-			'json_import'       => '1',
-			'topics_created'    => $result['topics']['created'],
-			'speakers_created'  => $result['speakers']['created'],
-			'series_created'    => $result['series']['created'],
-			'sermons_created'   => $result['sermons']['created'],
-			'sermons_updated'   => $result['sermons']['updated'],
-			'sermons_skipped'   => $result['sermons']['skipped'],
-		], admin_url( 'admin.php' ) ) );
+		/*
+		 * The first batch runs here, so an import of a small file is finished
+		 * by the time the page comes back and behaves exactly as it used to.
+		 * Anything larger goes back to the page part way through, where the
+		 * progress bar carries it on, or the Resume button does if there is
+		 * no JavaScript.
+		 */
+		$progress = $this->step( $job );
+
+		wp_safe_redirect(
+			$progress['done']
+				? self::page_url( self::summary_args( $progress['counts'] ) )
+				: self::page_url()
+		);
 		exit;
 	}
 
@@ -200,20 +246,218 @@ class JsonImporter {
 	}
 
 	/**
-	 * Run the full import and return result counts.
+	 * Zeroed totals, which a job adds to batch by batch.
 	 *
-	 * @param array  $data          Decoded export JSON.
-	 * @param string $duplicate     'skip' or 'update'.
-	 * @param bool   $import_images Whether to download featured images.
 	 * @return array<string, array<string, int>>
 	 */
-	private function run_import( array $data, string $duplicate, bool $import_images ): array {
-		$result = [
+	private static function fresh_counts(): array {
+		return [
 			'topics'   => [ 'created' => 0, 'skipped' => 0 ],
 			'speakers' => [ 'created' => 0, 'skipped' => 0 ],
 			'series'   => [ 'created' => 0, 'skipped' => 0 ],
 			'sermons'  => [ 'created' => 0, 'updated' => 0, 'skipped' => 0 ],
 		];
+	}
+
+	/**
+	 * Do the next batch of the job in hand.
+	 *
+	 * The topics, speakers and series come in on the first batch, because
+	 * every sermon after that needs their IDs to point at. The maps that pass
+	 * takes are kept on the job, so the second batch does not have to work
+	 * them out again or guess.
+	 *
+	 * @param array $job The job.
+	 * @return array{job: array, done: bool, offset: int, total: int, counts: array, message: string}
+	 */
+	private function step( array $job ): array {
+		$raw  = Job::contents( $job );
+		$data = '' === $raw ? null : json_decode( $raw, true );
+
+		if ( ! is_array( $data ) ) {
+			Job::discard();
+
+			return [
+				'job'     => [],
+				'done'    => true,
+				'offset'  => 0,
+				'total'   => 0,
+				'counts'  => self::fresh_counts(),
+				'message' => __( 'The uploaded file could not be read. Nothing more was imported.', 'seedcast-sermon-library' ),
+			];
+		}
+
+		$duplicate     = 'update' === (string) ( $job['settings']['duplicate'] ?? 'skip' ) ? 'update' : 'skip';
+		$import_images = ! empty( $job['settings']['images'] );
+		$result        = is_array( $job['counts'] ?? null ) && $job['counts'] ? $job['counts'] : self::fresh_counts();
+
+		if ( empty( $job['prepared'] ) ) {
+			$topics  = $this->import_topics( (array) ( $data['topics'] ?? [] ), $result );
+			$speaker = $this->import_speakers( (array) ( $data['speakers'] ?? [] ), $duplicate, $import_images, $result );
+			$series  = $this->import_series( (array) ( $data['series'] ?? [] ), $duplicate, $import_images, $result );
+
+			$job['maps']     = [
+				'topics'        => $topics,
+				'speaker_title' => $speaker['title'],
+				'speaker_slug'  => $speaker['slug'],
+				'series_title'  => $series['title'],
+				'series_slug'   => $series['slug'],
+			];
+			$job['prepared'] = true;
+		}
+
+		$all   = (array) ( $data['sermons'] ?? [] );
+		$batch = array_slice( $all, (int) $job['offset'], self::BATCH );
+
+		if ( $batch ) {
+			$this->import_sermons( $batch, (array) $job['maps'], $duplicate, $import_images, $result );
+		}
+
+		$job['offset'] = (int) $job['offset'] + count( $batch );
+		$job['total']  = count( $all );
+		$job['counts'] = $result;
+
+		$done = Job::complete( $job );
+
+		if ( $done ) {
+			/*
+			 * Once, at the end. Every sermon, series and speaker brought in
+			 * has its own address, and the rules that serve them are rebuilt
+			 * from the post types rather than from the posts, so doing this
+			 * per batch would be the same work repeated.
+			 */
+			flush_rewrite_rules();
+			Job::finish();
+		} else {
+			Job::put( $job );
+		}
+
+		return [
+			'job'     => $done ? [] : $job,
+			'done'    => $done,
+			'offset'  => (int) $job['offset'],
+			'total'   => (int) $job['total'],
+			'counts'  => $result,
+			'message' => '',
+		];
+	}
+
+	/**
+	 * Where the import page is.
+	 *
+	 * @param array<string, string|int> $args Extra query arguments.
+	 * @return string
+	 */
+	private static function page_url( array $args = [] ): string {
+		return add_query_arg(
+			array_merge( [ 'page' => 'seedcast-sermon-library-import' ], $args ),
+			admin_url( 'admin.php' )
+		);
+	}
+
+	/**
+	 * The query arguments that report a finished import.
+	 *
+	 * @param array $counts Running totals.
+	 * @return array<string, int|string>
+	 */
+	private static function summary_args( array $counts ): array {
+		return [
+			'json_import'      => '1',
+			'topics_created'   => (int) ( $counts['topics']['created'] ?? 0 ),
+			'speakers_created' => (int) ( $counts['speakers']['created'] ?? 0 ),
+			'series_created'   => (int) ( $counts['series']['created'] ?? 0 ),
+			'sermons_created'  => (int) ( $counts['sermons']['created'] ?? 0 ),
+			'sermons_updated'  => (int) ( $counts['sermons']['updated'] ?? 0 ),
+			'sermons_skipped'  => (int) ( $counts['sermons']['skipped'] ?? 0 ),
+		];
+	}
+
+	/**
+	 * Run one batch and go back to the page, for a browser without JavaScript.
+	 *
+	 * This is also the Resume button, which is the same thing: one more batch
+	 * of whatever is half done.
+	 *
+	 * @return void
+	 */
+	public function handle_resume(): void {
+		check_admin_referer( 'scsl_import_job', 'scsl_import_job_nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Unauthorized.', 'seedcast-sermon-library' ) );
+		}
+
+		$job = Job::current();
+
+		if ( ! $job || 'json' !== (string) $job['kind'] ) {
+			wp_safe_redirect( self::page_url() );
+			exit;
+		}
+
+		$this->raise_limits();
+
+		$progress = $this->step( $job );
+
+		wp_safe_redirect(
+			$progress['done']
+				? self::page_url( self::summary_args( $progress['counts'] ) )
+				: self::page_url()
+		);
+		exit;
+	}
+
+	/**
+	 * Run one batch and report back, for the progress bar.
+	 *
+	 * @return void
+	 */
+	public function ajax_batch(): void {
+		check_ajax_referer( 'scsl_import_nonce', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( [ 'message' => __( 'Unauthorized.', 'seedcast-sermon-library' ) ], 403 );
+		}
+
+		$job = Job::current();
+
+		if ( ! $job || 'json' !== (string) $job['kind'] ) {
+			wp_send_json_error( [ 'message' => __( 'There is no import to carry on with.', 'seedcast-sermon-library' ) ] );
+		}
+
+		$this->raise_limits();
+
+		$progress = $this->step( $job );
+		unset( $progress['job'] );
+
+		wp_send_json_success( $progress );
+	}
+
+	/**
+	 * Give one batch as much room as the host will allow.
+	 *
+	 * A batch is twenty sermons and finishes well inside any default, so this
+	 * is headroom rather than a licence to run forever: a sermon carrying a
+	 * long transcript is not a small write, and a host with a short limit
+	 * should not be the reason a batch dies half way through one.
+	 *
+	 * @return void
+	 */
+	private function raise_limits(): void {
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 120 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_set_time_limit -- Hosts that forbid it raise a warning and keep their own limit, which is the right outcome either way.
+		}
+	}
+
+	/**
+	 * Create or match the file's topics.
+	 *
+	 * @param array $topics Topic records from the file.
+	 * @param array $result Running totals, by reference.
+	 * @return array<string, int> Slug to term ID, for the sermon pass.
+	 */
+	private function import_topics( array $topics, array &$result ): array {
+		$data = [ 'topics' => $topics ];
 
 		// ── 1. Topics ──────────────────────────────────────────────────────
 		$topic_slug_map = []; // old slug → new term_id
@@ -239,6 +483,22 @@ class JsonImporter {
 				$result['topics']['created']++;
 			}
 		}
+
+		return $topic_slug_map;
+	}
+
+	/**
+	 * Create or match the file's speakers.
+	 *
+	 * @param array  $speakers      Speaker records from the file.
+	 * @param string $duplicate     'skip' or 'update'.
+	 * @param bool   $import_images Whether to queue featured images.
+	 * @param array  $result        Running totals, by reference.
+	 * @return array{title: array<string, int>, slug: array<string, int>}
+	 */
+	private function import_speakers( array $speakers, string $duplicate, bool $import_images, array &$result ): array {
+		$data = [ 'speakers' => $speakers ];
+
 
 		/*
 		 * ── 2. Speakers ───────────────────────────────────────────────────
@@ -311,6 +571,24 @@ class JsonImporter {
 			}
 		}
 
+		return [
+			'title' => $speaker_title_map,
+			'slug'  => $speaker_slug_map,
+		];
+	}
+
+	/**
+	 * Create or match the file's series.
+	 *
+	 * @param array  $series        Series records from the file.
+	 * @param string $duplicate     'skip' or 'update'.
+	 * @param bool   $import_images Whether to queue featured images.
+	 * @param array  $result        Running totals, by reference.
+	 * @return array{title: array<string, int>, slug: array<string, int>}
+	 */
+	private function import_series( array $series, string $duplicate, bool $import_images, array &$result ): array {
+		$data = [ 'series' => $series ];
+
 		// ── 3. Series ──────────────────────────────────────────────────────
 		$series_title_map = []; // series title → new post_id
 		$series_slug_map  = []; // series slug  → new post_id
@@ -364,6 +642,36 @@ class JsonImporter {
 				$this->maybe_sideload_image( esc_url_raw( $s['thumbnail_url'] ), $post_id );
 			}
 		}
+
+		return [
+			'title' => $series_title_map,
+			'slug'  => $series_slug_map,
+		];
+	}
+
+	/**
+	 * Import a run of sermons.
+	 *
+	 * Takes the records rather than the whole file, because this is the pass
+	 * that is done a batch at a time: everything above it runs once and hands
+	 * down the maps that let a sermon find its speaker, its series and its
+	 * topics.
+	 *
+	 * @param array  $sermons       The sermon records to do now.
+	 * @param array  $maps          Topic, speaker and series maps from the passes above.
+	 * @param string $duplicate     'skip' or 'update'.
+	 * @param bool   $import_images Whether to queue featured images.
+	 * @param array  $result        Running totals, by reference.
+	 * @return void
+	 */
+	private function import_sermons( array $sermons, array $maps, string $duplicate, bool $import_images, array &$result ): void {
+		$data = [ 'sermons' => $sermons ];
+
+		$topic_slug_map    = (array) ( $maps['topics'] ?? [] );
+		$speaker_title_map = (array) ( $maps['speaker_title'] ?? [] );
+		$speaker_slug_map  = (array) ( $maps['speaker_slug'] ?? [] );
+		$series_title_map  = (array) ( $maps['series_title'] ?? [] );
+		$series_slug_map   = (array) ( $maps['series_slug'] ?? [] );
 
 		// ── 4. Sermons ─────────────────────────────────────────────────────
 		foreach ( $data['sermons'] ?? [] as $sermon ) {
@@ -502,9 +810,8 @@ class JsonImporter {
 				$this->maybe_sideload_image( esc_url_raw( $sermon['thumbnail_url'] ), $post_id );
 			}
 		}
-
-		return $result;
 	}
+
 
 	/**
 	 * Find an existing post by slug and type.

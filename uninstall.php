@@ -65,6 +65,26 @@ foreach ( (array) $scsl_keys['term_meta_prefixes'] as $scsl_prefix ) {
 	);
 }
 
+// ── An import left part way through ───────────────────────────────────────
+// The job record itself is in the option list above. Its file is not: it sits
+// in uploads under a name chosen when the import started, so there is nothing
+// to look it up by except the folder it was put in.
+$scsl_uploads = wp_get_upload_dir();
+if ( empty( $scsl_uploads['error'] ) && ! empty( $scsl_uploads['basedir'] ) ) {
+	$scsl_import_dir = trailingslashit( $scsl_uploads['basedir'] ) . 'scsl-import';
+
+	if ( is_dir( $scsl_import_dir ) ) {
+		foreach ( (array) glob( $scsl_import_dir . '/*' ) as $scsl_leftover ) {
+			if ( is_string( $scsl_leftover ) && is_file( $scsl_leftover ) ) {
+				wp_delete_file( $scsl_leftover );
+			}
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- This plugin's own folder, emptied immediately above, as the plugin is deleted.
+		@rmdir( $scsl_import_dir ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A folder somebody has put something else in is left alone rather than reported.
+	}
+}
+
 // ── The table the plugin used to create ───────────────────────────────────
 // Never written to by any release. Dropped here so installs that have it do
 // not keep an empty table once the plugin is gone.

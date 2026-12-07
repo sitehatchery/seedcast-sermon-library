@@ -13,6 +13,8 @@
 
 namespace SeedcastSermonLibrary\Admin;
 
+use SeedcastSermonLibrary\Import\Job;
+
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 /**
@@ -25,6 +27,89 @@ class SeriesEngineImporter {
 		add_action( 'admin_enqueue_scripts',           [ $this, 'enqueue_assets' ] );
 		add_action( 'wp_ajax_scsl_import_parse',         [ $this, 'ajax_parse' ] );
 		add_action( 'wp_ajax_scsl_import_run',           [ $this, 'ajax_run'   ] );
+		add_action( 'wp_ajax_scsl_se_import_batch',      [ $this, 'ajax_batch' ] );
+		add_action( 'admin_post_scsl_se_import_resume',  [ $this, 'handle_resume' ] );
+		add_action( 'admin_post_scsl_import_discard',    [ $this, 'handle_discard' ] );
+	}
+
+	/**
+	 * Throw away the import in hand.
+	 *
+	 * What has already been written stays written: this says "stop here", not
+	 * "undo", and saying so plainly is better than a rollback nobody can
+	 * verify across four post types and three taxonomies.
+	 *
+	 * @return void
+	 */
+	public function handle_discard(): void {
+		check_admin_referer( 'scsl_import_job', 'scsl_import_job_nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Unauthorized.', 'seedcast-sermon-library' ) );
+		}
+
+		Job::discard();
+
+		wp_safe_redirect( admin_url( 'admin.php?page=seedcast-sermon-library-import&scsl_discarded=1' ) );
+		exit;
+	}
+
+	/**
+	 * What is half done, and how to carry on with it.
+	 *
+	 * Rendered above everything else on the Import screen, because an import
+	 * part way through is the only thing on that screen worth reading. The
+	 * bar is driven by whichever importer owns the job, which is why nothing
+	 * here knows the difference between a JSON file and a CSV one.
+	 *
+	 * @param array $job The job in hand.
+	 * @return void
+	 */
+	private function render_job_panel( array $job ): void {
+		$total  = max( 1, (int) ( $job['total'] ?? 0 ) );
+		$offset = min( (int) ( $job['offset'] ?? 0 ), $total );
+		$pct    = (int) round( ( $offset / $total ) * 100 );
+		$batch  = Job::batch_action( (string) $job['kind'] );
+		$resume = Job::resume_action( (string) $job['kind'] );
+		?>
+		<div class="notice notice-warning scsl-import-progress" id="scsl-import-progress"
+			 data-batch="<?php echo esc_attr( $batch ); ?>"
+			 data-offset="<?php echo esc_attr( (string) $offset ); ?>"
+			 data-total="<?php echo esc_attr( (string) $total ); ?>">
+			<p>
+				<strong><?php echo esc_html( Job::label( (string) $job['kind'] ) ); ?></strong>
+				<?php esc_html_e( 'is part way through.', 'seedcast-sermon-library' ); ?>
+			</p>
+			<div style="background:#f0f0f1;border-radius:3px;height:18px;max-width:420px;overflow:hidden;">
+				<div class="scsl-import-bar" style="background:#2271b1;height:100%;width:<?php echo esc_attr( (string) $pct ); ?>%;transition:width .2s;"></div>
+			</div>
+			<p class="scsl-import-count">
+				<?php
+				printf(
+					/* translators: 1: sermons done 2: sermons in the file */
+					esc_html__( '%1$d of %2$d sermons.', 'seedcast-sermon-library' ),
+					(int) $offset,
+					(int) $total
+				);
+				?>
+			</p>
+			<div>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
+					<input type="hidden" name="action" value="<?php echo esc_attr( $resume ); ?>" />
+					<?php wp_nonce_field( 'scsl_import_job', 'scsl_import_job_nonce' ); ?>
+					<?php submit_button( __( 'Carry on', 'seedcast-sermon-library' ), 'primary', 'submit', false ); ?>
+				</form>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;margin-left:.5rem;">
+					<input type="hidden" name="action" value="scsl_import_discard" />
+					<?php wp_nonce_field( 'scsl_import_job', 'scsl_import_job_nonce' ); ?>
+					<?php submit_button( __( 'Discard', 'seedcast-sermon-library' ), 'delete', 'submit', false ); ?>
+				</form>
+			</div>
+			<p class="description">
+				<?php esc_html_e( 'Sermons already brought in are saved. Carrying on starts from where it stopped and skips nothing twice.', 'seedcast-sermon-library' ); ?>
+			</p>
+		</div>
+		<?php
 	}
 
 	public function add_page(): void {
@@ -46,6 +131,11 @@ class SeriesEngineImporter {
 		// Instantiate exporter for its render method
 		$exporter = new Exporter();
 
+		// Files left behind by a job that died hard, cleared on the one screen
+		// anybody would be looking at them from.
+		Job::sweep();
+		$job = Job::current();
+
 		// Show JSON import results if redirected back after a successful import.
 		// Integer counts passed through our own wp_safe_redirect, so no nonce is needed.
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended
@@ -62,6 +152,13 @@ class SeriesEngineImporter {
 				absint( $_GET['sermons_skipped']  ?? 0 )
 			);
 			echo '</p></div>';
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- A flag our own redirect set, read only to word a notice.
+		if ( ! empty( $_GET['scsl_discarded'] ) ) {
+			echo '<div class="notice notice-info is-dismissible"><p>'
+				. esc_html__( 'Import discarded. Anything already brought in has been kept.', 'seedcast-sermon-library' )
+				. '</p></div>';
 		}
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
@@ -103,6 +200,12 @@ class SeriesEngineImporter {
 			?>
 
 			<!-- ── IMPORT TAB ─────────────────────────────────────────────── -->
+
+			<?php
+			if ( $job ) {
+				$this->render_job_panel( $job );
+			}
+			?>
 
 			<!-- Import source selector -->
 			<div class="scsl-settings-card" style="max-width:640px;margin-bottom:1.5rem;">
@@ -369,8 +472,170 @@ class SeriesEngineImporter {
 		if ( ! $csv ) wp_send_json_error( [ 'message' => 'No CSV data.' ] );
 
 		$runner = new SeriesEngineRunner();
-		$result = $runner->run_import( $csv, $series_map, $dry_run, $duplicate );
-		wp_send_json_success( $result );
+
+		/*
+		 * A dry run writes nothing, so there is nothing to lose if it dies and
+		 * nothing to carry on from. It stays a single request and keeps
+		 * reading like one: the whole log, all at once.
+		 */
+		if ( $dry_run ) {
+			wp_send_json_success( $runner->run_import( $csv, $series_map, true, $duplicate ) + [ 'done' => true ] );
+		}
+
+		if ( Job::current() ) {
+			wp_send_json_error( [ 'message' => __( 'An import is already part way through. Finish it or discard it first.', 'seedcast-sermon-library' ) ] );
+		}
+
+		/*
+		 * The CSV is written down once. Without it the browser would have to
+		 * post the whole file again for every batch, which on a large export
+		 * is the one thing more likely to fail than the import was.
+		 */
+		$kept = Job::keep_text( $csv, 'csv' );
+		if ( '' === $kept ) {
+			wp_send_json_error( [ 'message' => __( 'The import could not be started: the uploads folder on this site is not writable.', 'seedcast-sermon-library' ) ] );
+		}
+
+		$data = $runner->parse_csv( $csv );
+
+		$job = Job::create(
+			'series-engine',
+			$kept,
+			[
+				'series_map' => $series_map,
+				'duplicate'  => $duplicate,
+			],
+			count( (array) ( $data['message'] ?? [] ) )
+		);
+
+		wp_send_json_success( $this->step( $job ) );
+	}
+
+	/**
+	 * Do the next batch of a CSV import.
+	 *
+	 * The topics, speakers and series come in on the first batch. Their maps
+	 * are kept on the job, because the series decisions in particular are the
+	 * church's own choices and working them out again from the file would lose
+	 * them.
+	 *
+	 * @param array $job The job.
+	 * @return array{summary: string, log: string, counts: array, done: bool, offset: int, total: int}
+	 */
+	private function step( array $job ): array {
+		$csv = Job::contents( $job );
+
+		if ( '' === $csv ) {
+			Job::discard();
+
+			return [
+				'summary' => __( 'The import file could not be read. Nothing more was imported.', 'seedcast-sermon-library' ),
+				'log'     => '',
+				'counts'  => SeriesEngineRunner::fresh_counts(),
+				'done'    => true,
+				'offset'  => 0,
+				'total'   => 0,
+			];
+		}
+
+		$runner     = new SeriesEngineRunner();
+		$data       = $runner->parse_csv( $csv );
+		$series_map = (array) ( $job['settings']['series_map'] ?? [] );
+		$duplicate  = (string) ( $job['settings']['duplicate'] ?? 'skip' );
+		$counts     = is_array( $job['counts'] ?? null ) && $job['counts'] ? $job['counts'] : SeriesEngineRunner::fresh_counts();
+		$log        = [];
+
+		if ( empty( $job['prepared'] ) ) {
+			$job['maps']     = $runner->prepare( $data, $series_map, false, $counts, $log );
+			$job['prepared'] = true;
+		}
+
+		$runner->import_messages(
+			$data,
+			(array) $job['maps'],
+			$series_map,
+			false,
+			$duplicate,
+			(int) $job['offset'],
+			SeriesEngineRunner::BATCH,
+			$counts,
+			$log
+		);
+
+		$job['offset'] = min( (int) $job['offset'] + SeriesEngineRunner::BATCH, count( (array) $data['message'] ) );
+		$job['total']  = count( (array) $data['message'] );
+		$job['counts'] = $counts;
+
+		$done = Job::complete( $job );
+
+		if ( $done ) {
+			flush_rewrite_rules();
+			Job::finish();
+
+			$log[] = '';
+			$log[] = '╚═ ' . SeriesEngineRunner::summary( $counts, false ) . ' ═╝';
+		} else {
+			Job::put( $job );
+		}
+
+		return [
+			'summary' => $done
+				? SeriesEngineRunner::summary( $counts, false )
+				: sprintf(
+					/* translators: 1: sermons done 2: sermons in the file */
+					__( 'Importing: %1$d of %2$d sermons.', 'seedcast-sermon-library' ),
+					(int) $job['offset'],
+					(int) $job['total']
+				),
+			'log'     => implode( "\n", $log ),
+			'counts'  => $counts,
+			'done'    => $done,
+			'offset'  => (int) $job['offset'],
+			'total'   => (int) $job['total'],
+		];
+	}
+
+	/**
+	 * Run one batch and report back, for the progress bar.
+	 *
+	 * @return void
+	 */
+	public function ajax_batch(): void {
+		check_ajax_referer( 'scsl_import_nonce', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( [ 'message' => __( 'Unauthorized.', 'seedcast-sermon-library' ) ], 403 );
+		}
+
+		$job = Job::current();
+
+		if ( ! $job || 'series-engine' !== (string) $job['kind'] ) {
+			wp_send_json_error( [ 'message' => __( 'There is no import to carry on with.', 'seedcast-sermon-library' ) ] );
+		}
+
+		wp_send_json_success( $this->step( $job ) );
+	}
+
+	/**
+	 * Run one batch and go back to the page, for a browser without JavaScript.
+	 *
+	 * @return void
+	 */
+	public function handle_resume(): void {
+		check_admin_referer( 'scsl_import_job', 'scsl_import_job_nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Unauthorized.', 'seedcast-sermon-library' ) );
+		}
+
+		$job = Job::current();
+
+		if ( $job && 'series-engine' === (string) $job['kind'] ) {
+			$this->step( $job );
+		}
+
+		wp_safe_redirect( admin_url( 'admin.php?page=seedcast-sermon-library-import' ) );
+		exit;
 	}
 
 	public function enqueue_assets( string $hook ): void {
@@ -635,6 +900,92 @@ $( '#scsl-results-summary' ).css( { background: '#f0f6fc', border: '1px solid #c
 $( '#scsl-results-counts' ).empty();
 $( '#scsl-import-log' ).empty();
 
+var isDry = dryRun === '1';
+
+// Paint the summary, the count badges and the log, from one batch's reply.
+function showResult( d, finished ) {
+	$( '#scsl-results-summary' )
+		.css( finished
+			? { background: isDry ? '#fff3cd' : '#d1e7dd', border: isDry ? '1px solid #ffc107' : '1px solid #0f5132', color: isDry ? '#664d03' : '#0a3622' }
+			: { background: '#f0f6fc', border: '1px solid #c3d4e4', color: '#1d2327' } )
+		.text( d.summary || '' );
+
+	var c = d.counts || {};
+	var badgesHtml = '';
+	var badgeDefs = [
+		{ key: 'sermons',  label: 'Sermons',  cls: 'is-ok' },
+		{ key: 'speakers', label: 'Speakers', cls: '' },
+		{ key: 'series',   label: 'Series',   cls: '' },
+		{ key: 'topics',   label: 'Topics',   cls: '' },
+		{ key: 'skipped',  label: 'Skipped',  cls: c.skipped > 0 ? 'is-warn' : '' },
+	];
+	$.each( badgeDefs, function( i, b ) {
+		badgesHtml += '<div class="scsl-count-badge ' + b.cls + '"><span class="num">' + ( c[ b.key ] || 0 ) + '</span><span class="lbl">' + b.label + '</span></div>';
+	} );
+	$( '#scsl-results-counts' ).html( badgesHtml );
+
+	if ( ! d.log ) {
+		return;
+	}
+
+	// Each batch brings its own lines, so they are added to what is already
+	// on screen rather than replacing it.
+	var colored = d.log
+		.replace( /^(── .+)$/gm, '<span class="scsl-log-head">$1</span>' )
+		.replace( /^(\[DRY RUN\].+Created.+)$/gm, '<span class="scsl-log-ok">$1</span>' )
+		.replace( /^(\s*→ Created.+)$/gm, '<span class="scsl-log-ok">$1</span>' )
+		.replace( /^(\s*→ Skipped.+)$/gm, '<span class="scsl-log-skip">$1</span>' )
+		.replace( /^(\s*→ ERROR.+)$/gm, '<span class="scsl-log-warn">$1</span>' )
+		.replace( /^(╚═.+═╝)$/gm, '<span class="scsl-log-head">$1</span>' );
+	$( '#scsl-import-log' ).append( colored + "\n" );
+	var log = document.getElementById( 'scsl-import-log' );
+	if ( log ) {
+		log.scrollTop = log.scrollHeight;
+	}
+}
+
+function showError( message ) {
+	$( '#scsl-results-summary' )
+		.css( { background: '#f8d7da', border: '1px solid #f5c2c7', color: '#58151c' } )
+		.text( 'Error: ' + ( message || 'Unknown error' ) );
+}
+
+function finish() {
+	$( '#scsl-run-btn' ).prop( 'disabled', false ).text( slImportI18n.runImport );
+}
+
+/*
+ * One batch at a time, each its own request. The server holds the place, so
+ * this only has to keep asking until it says it is finished: closing the tab
+ * part way through stops it rather than losing it, and the Import screen
+ * offers to carry on.
+ */
+function nextBatch() {
+	$.post( scslImportData.ajaxUrl, {
+		action: 'scsl_se_import_batch',
+		nonce:  scslImportData.nonce,
+	} )
+	.done( function( res ) {
+		if ( ! res.success ) {
+			showError( res.data && res.data.message );
+			finish();
+			return;
+		}
+
+		showResult( res.data, !! res.data.done );
+
+		if ( res.data.done ) {
+			finish();
+		} else {
+			nextBatch();
+		}
+	} )
+	.fail( function() {
+		$( '#scsl-results-summary' ).text( slImportI18n.requestFailed );
+		finish();
+	} );
+}
+
 $.post( scslImportData.ajaxUrl, {
 	action:        'scsl_import_run',
 	nonce:         scslImportData.nonce,
@@ -644,53 +995,95 @@ $.post( scslImportData.ajaxUrl, {
 	duplicate:     duplicate,
 } )
 .done( function( res ) {
-	if ( res.success ) {
-var d = res.data;
-var isDry = dryRun === '1';
+	if ( ! res.success ) {
+		showError( res.data && res.data.message );
+		finish();
+		return;
+	}
 
-$( '#scsl-results-summary' )
-	.css( { background: isDry ? '#fff3cd' : '#d1e7dd', border: isDry ? '1px solid #ffc107' : '1px solid #0f5132', color: isDry ? '#664d03' : '#0a3622' } )
-	.text( d.summary );
+	showResult( res.data, !! res.data.done );
 
-// Count badges
-var c = d.counts;
-var badgesHtml = '';
-var badgeDefs = [
-	{ key: 'sermons',  label: 'Sermons',  cls: 'is-ok' },
-	{ key: 'speakers', label: 'Speakers', cls: '' },
-	{ key: 'series',   label: 'Series',   cls: '' },
-	{ key: 'topics',   label: 'Topics',   cls: '' },
-	{ key: 'skipped',  label: 'Skipped',  cls: c.skipped > 0 ? 'is-warn' : '' },
-];
-$.each( badgeDefs, function( i, b ) {
-	badgesHtml += '<div class="scsl-count-badge ' + b.cls + '"><span class="num">' + ( c[ b.key ] || 0 ) + '</span><span class="lbl">' + b.label + '</span></div>';
-} );
-$( '#scsl-results-counts' ).html( badgesHtml );
-
-// Colorize log
-var colored = d.log
-	.replace( /^(── .+)$/gm, '<span class="scsl-log-head">$1</span>' )
-	.replace( /^(\[DRY RUN\].+Created.+)$/gm, '<span class="scsl-log-ok">$1</span>' )
-	.replace( /^(\s*→ Created.+)$/gm, '<span class="scsl-log-ok">$1</span>' )
-	.replace( /^(\s*→ Skipped.+)$/gm, '<span class="scsl-log-skip">$1</span>' )
-	.replace( /^(\s*→ ERROR.+)$/gm, '<span class="scsl-log-warn">$1</span>' )
-	.replace( /^(══.+══)$/gm, '<span class="scsl-log-head">$1</span>' );
-$( '#scsl-import-log' ).html( colored );
+	if ( res.data.done ) {
+		finish();
 	} else {
-$( '#scsl-results-summary' )
-	.css( { background: '#f8d7da', border: '1px solid #f5c2c7', color: '#58151c' } )
-	.text( 'Error: ' + ( res.data.message || 'Unknown error' ) );
+		nextBatch();
 	}
 } )
 .fail( function() {
 	$( '#scsl-results-summary' ).text( slImportI18n.requestFailed );
-} )
-.always( function() {
-	$( '#scsl-run-btn' ).prop( 'disabled', false ).text( slImportI18n.runImport );
+	finish();
 } );
 	} );
 
 } );
+/*
+ * The import in hand, carried on from where it stopped.
+ *
+ * The panel is rendered by PHP whenever a job is open, so this runs on a page
+ * the administrator came back to as readily as on the one that started the
+ * import. It asks the job's own endpoint, which is why nothing here knows
+ * whether it is finishing a JSON file or a CSV one.
+ */
+( function() {
+	var panel = document.getElementById( 'scsl-import-progress' );
+	if ( ! panel || ! window.jQuery || ! window.scslImportData ) {
+		return;
+	}
+
+	var action = panel.getAttribute( 'data-batch' );
+	if ( ! action ) {
+		return;
+	}
+
+	var $      = window.jQuery;
+	var bar    = panel.querySelector( '.scsl-import-bar' );
+	var count  = panel.querySelector( '.scsl-import-count' );
+	var total  = parseInt( panel.getAttribute( 'data-total' ), 10 ) || 1;
+	var buttons = panel.querySelectorAll( 'input[type="submit"]' );
+
+	// The buttons are the fallback for a browser that got this far without
+	// running any of this. With the bar moving they would only invite a second
+	// batch on top of the one already going.
+	Array.prototype.forEach.call( buttons, function( b ) {
+		b.disabled = true;
+	} );
+
+	function step() {
+		$.post( scslImportData.ajaxUrl, { action: action, nonce: scslImportData.nonce } )
+			.done( function( res ) {
+				if ( ! res.success ) {
+					window.location.reload();
+					return;
+				}
+
+				var done   = !! res.data.done;
+				var offset = parseInt( res.data.offset, 10 ) || 0;
+				total      = parseInt( res.data.total, 10 ) || total;
+
+				if ( bar ) {
+					bar.style.width = Math.round( ( Math.min( offset, total ) / total ) * 100 ) + '%';
+				}
+				if ( count ) {
+					count.textContent = offset + ' / ' + total;
+				}
+
+				if ( done ) {
+					window.location.reload();
+				} else {
+					step();
+				}
+			} )
+			.fail( function() {
+				// Leave the panel standing with its buttons live: the import is
+				// where it was, and one more batch is a click away.
+				Array.prototype.forEach.call( buttons, function( b ) {
+					b.disabled = false;
+				} );
+			} );
+	}
+
+	step();
+} )();
 // Source switcher
 ( function() {
 	var src = document.getElementById( 'scsl-import-source' );

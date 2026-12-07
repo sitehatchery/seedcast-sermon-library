@@ -2,6 +2,13 @@
 
 Complete historical changelog moved out of readme.txt to keep the WordPress.org readme concise.
 
+= 2.81.0 =
+
+* A large import no longer has to finish in one go. Twenty sermons come in per step, the screen shows how far it has got, and if the connection drops, the tab is closed or the step runs out of time, the Import screen says what is half done and offers to carry on from exactly where it stopped. Nothing is brought in twice. Both the Seedcast JSON import and the Series Engine CSV import work this way.
+* A Series Engine import no longer downloads speaker photos while you wait. They arrive over the following minutes, as sermon images already did, and a photo that cannot be downloaded no longer takes the rest of the step down with it.
+* Fixed Series Engine imports skipping most speaker photos. The check for "does this speaker already have a photo" was answered by the plugin's own fallback image, so a speaker with no photo of their own looked like they had one.
+* The Import screen does one import at a time and says so, rather than letting a second start on top of the first and both write the same sermons.
+
 = 2.80.4 =
 
 * Updated the shared library to 1.30.1. The Completeness report and the library score above your sermon list now read what they need in a handful of queries rather than one for every sermon. On a library of 147 sermons the three figures on that screen took 321 queries between them and now take 39, which is the difference between a screen that waits on the database and one that does not.
