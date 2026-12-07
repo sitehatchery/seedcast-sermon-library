@@ -102,25 +102,45 @@ class Hierarchy {
 	/**
 	 * Put the whole taxonomy back in order, in the order that works.
 	 *
-	 * Names first, because a passage spelled another way is a passage the
-	 * rest of this cannot recognize; then the duplicates that renaming has
-	 * just made visible; then the hierarchy itself; then the counts, which
-	 * every step before this one has changed.
+	 * Folding first, renaming second, then the hierarchy, then the counts,
+	 * which every step before has changed. The other way round, a rename ran
+	 * into the term it was about to become a copy of, WordPress refused it,
+	 * and the passage was left under the wrong spelling for the rest of the
+	 * pass.
+	 *
+	 * Each step is idempotent, so a run cut short can simply be run again.
 	 *
 	 * @param bool $dry_run Report only, write nothing.
 	 * @return array{names:array, merged:array, built:array, counted:int}
 	 */
 	public static function repair( bool $dry_run = true ): array {
 		/*
-		 * Folding first, renaming second.
-		 *
-		 * The other way round, a rename ran into the term it was about to
-		 * become a copy of, WordPress refused it, and the passage was left
-		 * under the wrong spelling for the rest of the pass.
+		 * A real run rewrites names, slugs, parents and counts across the
+		 * whole taxonomy, which on a library of a couple of thousand passages
+		 * is tens of thousands of queries. Long enough that a shared host's
+		 * limit is a real risk, and the page it was started from told the
+		 * owner to press the button again if that happened without doing
+		 * anything to make it less likely.
 		 */
-		$merged = Terms::merge_duplicates( $dry_run );
+		if ( ! $dry_run ) {
+			if ( function_exists( 'set_time_limit' ) ) {
+				set_time_limit( 0 ); // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged -- Repairs a whole taxonomy in one pass.
+			}
+
+			ignore_user_abort( true );
+
+			// Every wp_update_term below would otherwise recount the term it
+			// touched, on top of the one roll-up at the end.
+			wp_defer_term_counting( true );
+		}
+
+		$merged = Terms::merge_duplicates( $dry_run, false );
 		$names  = self::tidy_names( $dry_run );
 		$built  = self::build( [ 'dry_run' => $dry_run ] );
+
+		if ( ! $dry_run ) {
+			wp_defer_term_counting( false );
+		}
 
 		return [
 			'names'   => $names,
@@ -272,6 +292,10 @@ class Hierarchy {
 		}
 
 		clean_term_cache( [], 'scsl_scripture' );
+
+		// Written with $wpdb->update, so none of the term hooks that normally
+		// drop the sermons-per-book map have fired.
+		Indexing::forget_counts();
 
 		return $changed;
 	}

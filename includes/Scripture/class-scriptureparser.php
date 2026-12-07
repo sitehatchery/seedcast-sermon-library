@@ -29,9 +29,10 @@ class ScriptureParser {
 		'esther' => 'Esther', 'est' => 'Esther', 'es' => 'Esther',
 		'job' => 'Job', 'jb' => 'Job',
 		'psalms' => 'Psalms', 'psalm' => 'Psalms', 'ps' => 'Psalms', 'psa' => 'Psalms',
-		'proverbs' => 'Proverbs', 'prov' => 'Proverbs', 'pr' => 'Proverbs',
+		'proverbs' => 'Proverbs', 'proverb' => 'Proverbs', 'prov' => 'Proverbs', 'pr' => 'Proverbs',
 		'ecclesiastes' => 'Ecclesiastes', 'eccl' => 'Ecclesiastes', 'ec' => 'Ecclesiastes',
-		'song of solomon' => 'Song of Solomon', 'song' => 'Song of Solomon', 'sos' => 'Song of Solomon', 'ss' => 'Song of Solomon',
+		'song of solomon' => 'Song of Solomon', 'song of songs' => 'Song of Solomon',
+		'song' => 'Song of Solomon', 'sos' => 'Song of Solomon', 'ss' => 'Song of Solomon',
 		'isaiah' => 'Isaiah', 'isa' => 'Isaiah',
 		'jeremiah' => 'Jeremiah', 'jer' => 'Jeremiah', 'je' => 'Jeremiah',
 		'lamentations' => 'Lamentations', 'lam' => 'Lamentations', 'la' => 'Lamentations',
@@ -78,7 +79,10 @@ class ScriptureParser {
 		'2 john' => '2 John', '2john' => '2 John', '2jn' => '2 John', '2jo' => '2 John',
 		'3 john' => '3 John', '3john' => '3 John', '3jn' => '3 John', '3jo' => '3 John',
 		'jude' => 'Jude', 'jud' => 'Jude',
-		'revelation' => 'Revelation', 'rev' => 'Revelation', 're' => 'Revelation',
+		// "Revelations" is listed because it is how people say it, and because the
+		// name boundary check below would otherwise leave it unrecognized entirely.
+		'revelation' => 'Revelation', 'revelations' => 'Revelation',
+		'rev' => 'Revelation', 're' => 'Revelation',
 	];
 
 	/**
@@ -146,7 +150,7 @@ class ScriptureParser {
 		}
 
 		foreach ( self::$sorted_keys as $key ) {
-			if ( 0 === strpos( $lower, $key ) ) {
+			if ( 0 === strpos( $lower, $key ) && self::name_ends_at( $ref, $key ) ) {
 				return [
 					'book' => self::$book_map[ $key ],
 
@@ -158,6 +162,36 @@ class ScriptureParser {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Whether the book name really ends where the matched key ends.
+	 *
+	 * The list is matched as a prefix, and without this its short keys
+	 * swallowed any word that began with them. "re" made Revelation out of
+	 * "Reconciliation" and "je" made Jeremiah out of "Jesus is Lord". Worse,
+	 * "revelation" matched "Revelations 21:4" and handed back the book with a
+	 * tail of "s 21:4", which canonical() then wrote to the term as
+	 * "Revelation s 21:4", and the Scripture Structure repair saved that name
+	 * and its slug.
+	 *
+	 * What may follow a book name is a chapter, a separator, or nothing at
+	 * all. A letter may not: that is a different word, and a reference naming
+	 * no book of the Bible is handed back untouched rather than filed under a
+	 * book nobody wrote.
+	 *
+	 * @param string $ref The reference as written, numbered books normalized.
+	 * @param string $key The alias that matched as a prefix.
+	 * @return bool
+	 */
+	private static function name_ends_at( string $ref, string $key ): bool {
+		$rest = substr( $ref, strlen( $key ) );
+
+		if ( '' === $rest ) {
+			return true;
+		}
+
+		return (bool) preg_match( '/^[\s.:,;\-\x{2013}\x{2014}0-9]/u', $rest );
 	}
 
 	/**
@@ -256,12 +290,27 @@ class ScriptureParser {
 	 * @return array{book: string, start: int, end: int}|null
 	 */
 	private static function compute_span( string $reference ): ?array {
-		$book = self::extract_book( $reference );
+		$split = self::split( $reference );
 
-		if ( ! $book ) return null;
+		if ( null === $split ) {
+			return null;
+		}
 
-		// Everything after the book name is the chapter and verse part.
-		$tail = trim( (string) preg_replace( '/^\s*\d?\s*[a-z]+(\s+of\s+\w+)?\s*/i', '', trim( $reference ) ) );
+		$book = $split['book'];
+
+		/*
+		 * The chapter and verse part, measured by split() against what was
+		 * written.
+		 *
+		 * This used to cut the front off with a regex of its own, which is
+		 * the character-counting mistake 2.79.0 set out to remove and which
+		 * survived here: "Gen. 1:1" kept the full stop, so no pattern below
+		 * matched and the answer fell through to the whole book, and "1st
+		 * John 4:7" lost "1st" and then "John" with it. A sermon on Genesis
+		 * 1:1 therefore overlapped every passage in Genesis and showed on
+		 * each of their pages.
+		 */
+		$tail = trim( $split['tail'] );
 
 		$point = static function ( int $chapter, int $verse ): int {
 			return ( $chapter * 1000 ) + $verse;
@@ -386,9 +435,30 @@ class ScriptureParser {
 		if ( preg_match( '/(\d+)\s*$/', $second, $m ) ) {
 			$tail = $m[1];
 
-			// Strip any range the first already carried, so joining 6:10-12
-			// with 6:13 gives 6:10-13 rather than 6:10-12-13.
-			$head = (string) preg_replace( '/\s*[-\x{2013}\x{2014}]\s*\d+\s*$/u', '', $first );
+			/*
+			 * Strip any range the first already carried, so joining 6:10-12
+			 * with 6:13 gives 6:10-13 rather than 6:10-12-13.
+			 *
+			 * Both shapes a range can end in: a bare verse ("6:10-12") and a
+			 * chapter and verse where the range crossed a chapter ("5:1-6:9").
+			 * Only the first was handled, so "Ephesians 5:1-6:9" joined with
+			 * "Ephesians 6:10" read "Ephesians 5:1-6:9-10" on the sermon page.
+			 */
+			$head = (string) preg_replace(
+				'/\s*[-\x{2013}\x{2014}]\s*\d+(:\d+)?\s*$/u',
+				'',
+				$first
+			);
+
+			/*
+			 * A range that crossed a chapter has to say so when it grows, or
+			 * "5:1-6:9" plus "6:10" would read "5:1-10" and name a verse in
+			 * chapter 5. The later passage's own chapter settles it.
+			 */
+			if ( preg_match( '/(\d+):\d+\s*$/', $second, $c ) && preg_match( '/(\d+):\d+/', $head, $h )
+				&& $c[1] !== $h[1] ) {
+				return $head . '-' . $c[1] . ':' . $tail;
+			}
 
 			return $head . '-' . $tail;
 		}

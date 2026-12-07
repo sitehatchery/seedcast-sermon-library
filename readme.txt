@@ -3,7 +3,7 @@ Contributors: seedcast
 Tags: sermons, church, preaching, bible, audio
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 2.80.0
+Stable tag: 2.80.1
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -241,6 +241,15 @@ No. Sermons, series and speakers remain in the database.
 
 == Changelog ==
 
+= 2.80.1 =
+
+* Security: a Seedcast content zip could name a file outside itself in its manifest, and the importer read that file and put its contents into a field on the sermon. Anybody able to edit a sermon could use it, including a contributor working on a draft of their own, which made the server's own files readable, wp-config.php among them. The importer now refuses any path that leaves the zip. Please update.
+* Passage pages are in search results again. Every one of them was telling search engines not to index it, and leaving itself out of the sitemap, because it judged itself by a count of sermons per book that nothing kept up to date: on a library where the Scripture Structure button had never been pressed that count read as zero, so every passage page suppressed itself. The number is now worked out when it is needed, and the rule only holds back passages in books you have genuinely barely preached from.
+* Clearing the passages on a sermon now clears them. The field emptied, but the sermon stayed filed under every passage it already had.
+* A book written an unusual way is no longer turned into nonsense. "Revelations 21:4" was read as the book Revelation plus a passage of "s 21:4", and a repair then saved that as the name. Revelations, Song of Songs and Proverb are now understood as the books people mean by them.
+* Importing from Sermon Manager files the sermon's main passage, and not only the books Sermon Manager had recorded.
+* The Scripture Structure repair runs to the end on a slow host instead of stopping partway, and is offered whether or not anything is out of place, because it is also what refreshes those per-book sermon counts. It now reports what it did even when nothing needed moving.
+
 = 2.80.0 =
 
 * /scripture/ and /topic/ are pages now. Every passage page lived under /scripture/ and every topic under /topic/, but the address above them was a 404, so the passage pages had no parent and a reader who trimmed the address found nothing.
@@ -283,6 +292,10 @@ No. Sermons, series and speakers remain in the database.
 Complete historical changelog: see `changelog.txt`.
 
 == Upgrade Notice ==
+
+= 2.80.1 =
+
+Security fix: a content zip could have the importer read files outside itself. Also puts your passage pages back into search results. Please update.
 
 = 2.80.0 =
 

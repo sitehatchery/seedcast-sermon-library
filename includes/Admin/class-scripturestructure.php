@@ -152,20 +152,39 @@ class ScriptureStructure {
 		$n = self::numbers();
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Reading the result of a redirect to report it.
-		$done = isset( $_GET['scsl_repaired'] ) ? absint( wp_unslash( $_GET['scsl_repaired'] ) ) : 0;
+		$ran = isset( $_GET['scsl_repaired'] );
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- As above.
+		$done = $ran ? absint( wp_unslash( $_GET['scsl_repaired'] ) ) : 0;
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- As above.
+		$counted = isset( $_GET['scsl_counted'] ) ? absint( wp_unslash( $_GET['scsl_counted'] ) ) : 0;
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Scripture Structure', 'seedcast-sermon-library' ); ?></h1>
 
-			<?php if ( $done ) : ?>
+			<?php if ( $ran ) : ?>
 				<div class="notice notice-success is-dismissible">
 					<p>
 						<?php
-						printf(
-							/* translators: %s: number of terms put in place. */
-							esc_html( _n( '%s passage was put in its place.', '%s passages were put in their place.', $done, 'seedcast-sermon-library' ) ),
-							esc_html( number_format_i18n( $done ) )
-						);
+						if ( $done ) {
+							printf(
+								/* translators: %s: number of terms put in place. */
+								esc_html( _n( '%s passage was put in its place.', '%s passages were put in their place.', $done, 'seedcast-sermon-library' ) ),
+								esc_html( number_format_i18n( $done ) )
+							);
+						} else {
+							esc_html_e( 'Nothing needed moving.', 'seedcast-sermon-library' );
+						}
+
+						if ( $counted ) {
+							echo ' ';
+							printf(
+								/* translators: %s: number of books and chapters whose sermon count changed. */
+								esc_html( _n( '%s book or chapter had its sermon count brought up to date.', '%s books and chapters had their sermon counts brought up to date.', $counted, 'seedcast-sermon-library' ) ),
+								esc_html( number_format_i18n( $counted ) )
+							);
+						}
 						?>
 					</p>
 				</div>
@@ -210,26 +229,48 @@ class ScriptureStructure {
 					printf(
 						/* translators: %s: a list of term names. */
 						esc_html__( 'Left alone, because no book of the Bible is named in them: %s', 'seedcast-sermon-library' ),
-						'<code>' . esc_html( implode( '</code>, <code>', array_slice( $n['unknown'], 0, 10 ) ) ) . '</code>'
+						// Each name escaped on its own, so the tags between them stay tags.
+						'<code>' . implode( '</code>, <code>', array_map( 'esc_html', array_slice( $n['unknown'], 0, 10 ) ) ) . '</code>'
 					);
 					?>
 				</p>
 			<?php endif; ?>
 
-			<?php if ( $n['orphans'] || $n['spellings'] || $n['duplicates'] ) : ?>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-top:1.5rem;">
-					<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>" />
-					<?php wp_nonce_field( self::ACTION, self::ACTION ); ?>
+			<?php $tidy = ! ( $n['orphans'] || $n['spellings'] || $n['duplicates'] ); ?>
 
-					<p class="description" style="max-width:46rem;">
-						<?php esc_html_e( 'Putting this right renames a passage to the proper name of its book, folds any passage filed twice into one, and files everything under its chapter, making the chapters and books that are missing. Sermons keep every passage they have, and an address that changes is remembered so an old link still arrives.', 'seedcast-sermon-library' ); ?>
-					</p>
-
-					<?php submit_button( __( 'Put the Scripture in order', 'seedcast-sermon-library' ) ); ?>
-				</form>
-			<?php else : ?>
+			<?php if ( $tidy ) : ?>
 				<p style="margin-top:1.5rem;"><strong><?php esc_html_e( 'Everything is in its place.', 'seedcast-sermon-library' ); ?></strong></p>
 			<?php endif; ?>
+
+			<?php
+			/*
+			 * Offered whether or not anything is out of place. The run also
+			 * refreshes the sermon counts the books and chapters carry, which
+			 * nothing else writes, and it is safe to repeat: with nothing to
+			 * put right it only reads.
+			 */
+			?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-top:1.5rem;">
+				<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>" />
+				<?php wp_nonce_field( self::ACTION, self::ACTION ); ?>
+
+				<p class="description" style="max-width:46rem;">
+					<?php if ( $tidy ) : ?>
+						<?php esc_html_e( 'You can still run it, and it is worth running after an import or a batch of new sermons: it refreshes the number of sermons each book and chapter carries, which is what decides whether a passage page is worth putting in front of search engines.', 'seedcast-sermon-library' ); ?>
+					<?php else : ?>
+						<?php esc_html_e( 'Putting this right renames a passage to the proper name of its book, folds any passage filed twice into one, and files everything under its chapter, making the chapters and books that are missing. Sermons keep every passage they have, and an address that changes is remembered so an old link still arrives.', 'seedcast-sermon-library' ); ?>
+					<?php endif; ?>
+				</p>
+
+				<?php
+				submit_button(
+					$tidy
+						? __( 'Check the Scripture again', 'seedcast-sermon-library' )
+						: __( 'Put the Scripture in order', 'seedcast-sermon-library' ),
+					$tidy ? 'secondary' : 'primary'
+				);
+				?>
+			</form>
 		</div>
 		<?php
 	}
@@ -248,7 +289,7 @@ class ScriptureStructure {
 
 		$before = self::numbers();
 
-		Hierarchy::repair( false );
+		$report = Hierarchy::repair( false );
 
 		$after = self::numbers();
 
@@ -259,8 +300,10 @@ class ScriptureStructure {
 		);
 
 		wp_safe_redirect( add_query_arg(
-			'scsl_repaired',
-			$fixed,
+			[
+				'scsl_repaired' => $fixed,
+				'scsl_counted'  => (int) ( $report['counted'] ?? 0 ),
+			],
 			admin_url( 'admin.php?page=' . self::PAGE )
 		) );
 		exit;

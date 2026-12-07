@@ -559,12 +559,13 @@ class ManifestImporter {
 
 		$items = [];
 		foreach ( $xml->items->item as $item ) {
-			$key      = (string) $item['key'];
-			$label    = (string) $item['label'];
-			$file     = (string) $item['file'];
-			$filepath = $extract_dir . $file;
+			$key   = (string) $item['key'];
+			$label = (string) $item['label'];
 
-			if ( file_exists( $filepath ) ) {
+			// Resolved and checked, never concatenated. See path_in_zip().
+			$filepath = $this->path_in_zip( $extract_dir, (string) $item['file'] );
+
+			if ( null !== $filepath ) {
 				$items[ $key ] = [
 					'label'   => $label,
 					'content' => $this->read_file( $filepath ),
@@ -582,9 +583,15 @@ class ManifestImporter {
 		$audio = '';
 
 		if ( isset( $xml->audio['file'] ) ) {
-			$candidate = $extract_dir . basename( (string) $xml->audio['file'] );
+			/*
+			 * Through the same check as the items, rather than basename(). It
+			 * was already safe, because basename() keeps nothing but the file
+			 * name, but it also meant a zip that kept its recording in a
+			 * subfolder silently imported without one.
+			 */
+			$candidate = $this->path_in_zip( $extract_dir, (string) $xml->audio['file'] );
 
-			if ( file_exists( $candidate ) ) {
+			if ( null !== $candidate ) {
 				$audio = $candidate;
 			}
 		}
@@ -787,6 +794,61 @@ class ManifestImporter {
 		}
 
 		return $wp_filesystem ?: null;
+	}
+
+	/**
+	 * Resolve a path the manifest asked for, or null if it leaves the zip.
+	 *
+	 * The manifest is attacker controlled. It arrives inside the uploaded zip,
+	 * and anybody who can edit a sermon can upload one: scsl_sermon is
+	 * registered with capability_type 'post', so that includes a Contributor
+	 * working on a draft of their own. Joining its file attribute onto the
+	 * extraction directory let "../../../wp-config.php" out of that directory
+	 * altogether, and read_file() went and read it. The contents then landed in
+	 * a rich field on the sermon, where wp_kses_post() leaves plain lines of
+	 * configuration intact, and the person who uploaded the zip read their own
+	 * site's database credentials and salts back off the edit screen.
+	 *
+	 * ZipArchive::extractTo() drops "../" from the entry names it writes, which
+	 * is why the archive itself could never do this and the manifest inside it
+	 * could.
+	 *
+	 * realpath() rather than string tidying, so "a/../../b" and a symlink
+	 * pointing out of the directory both resolve to where they really go and
+	 * both fail the comparison.
+	 *
+	 * @param string $extract_dir Directory the zip was extracted into.
+	 * @param string $relative    Path exactly as the manifest wrote it.
+	 * @return string|null Absolute path inside $extract_dir, or null.
+	 */
+	private function path_in_zip( string $extract_dir, string $relative ): ?string {
+		$relative = trim( $relative );
+
+		if ( '' === $relative ) {
+			return null;
+		}
+
+		// Nothing absolute is inside the zip, on either kind of host.
+		if ( '/' === $relative[0] || '\\' === $relative[0] || preg_match( '#^[A-Za-z]:#', $relative ) ) {
+			return null;
+		}
+
+		$base = realpath( $extract_dir );
+		$full = realpath( $extract_dir . $relative );
+
+		// False from either means it does not exist, which is the same answer.
+		if ( false === $base || false === $full || ! is_file( $full ) ) {
+			return null;
+		}
+
+		$base = rtrim( str_replace( '\\', '/', $base ), '/' ) . '/';
+		$full = str_replace( '\\', '/', $full );
+
+		if ( 0 !== strpos( $full, $base ) ) {
+			return null;
+		}
+
+		return $full;
 	}
 
 	/**

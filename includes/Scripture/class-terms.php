@@ -237,10 +237,18 @@ final class Terms {
 	 * summary are kept; each duplicate's sermons and children move to it, its
 	 * slug is recorded for redirection, and the duplicate is deleted.
 	 *
-	 * @param bool $dry_run Report only.
+	 * @param bool $dry_run Report only, write nothing. Default true.
+	 * @param bool $recount Roll the descendant counts up again afterwards.
+	 *                      Default true, which is right when this is called on
+	 *                      its own. Hierarchy::repair() passes false, because it
+	 *                      runs a tidy and a rebuild after this one and recounts
+	 *                      the whole taxonomy once at the end: counting here as
+	 *                      well would do the expensive pass twice and leave the
+	 *                      first set of numbers stale the moment the rebuild
+	 *                      reparented anything. Ignored on a dry run.
 	 * @return array{groups: int, merged: int, moved: int, slugs: array<string,string>}
 	 */
-	public static function merge_duplicates( bool $dry_run = true ): array {
+	public static function merge_duplicates( bool $dry_run = true, bool $recount = true ): array {
 		$report = [ 'groups' => 0, 'merged' => 0, 'moved' => 0, 'slugs' => [] ];
 
 		$terms = get_terms( [
@@ -323,7 +331,16 @@ final class Terms {
 			}
 		}
 
-		if ( ! $dry_run && $report['merged'] ) {
+		/*
+		 * Skipped when the caller is going to recount anyway.
+		 *
+		 * A recount walks every term's descendants and runs a COUNT over them,
+		 * so on a couple of thousand passages it is the most expensive step
+		 * here. repair() ends with one of its own, and this ran first, so a
+		 * repair that merged anything paid for the whole thing twice in a
+		 * single request.
+		 */
+		if ( ! $dry_run && $recount && $report['merged'] ) {
 			Hierarchy::recount();
 		}
 

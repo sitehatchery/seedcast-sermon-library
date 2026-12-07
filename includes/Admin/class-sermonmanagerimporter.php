@@ -722,6 +722,18 @@ class SermonManagerImporter {
 			wp_set_object_terms( $sermon_id, $names, 'scsl_topic' );
 		}
 
+		/*
+		 * The passage first, through the one place that files one.
+		 *
+		 * copy_meta() has already stored bible_passage as the focus passage,
+		 * and storing it was all that happened: the sermon showed "John 3:16"
+		 * on its page while John 3:16's own page said it had no sermons, and
+		 * nothing filed it under the chapter either. Handing off to
+		 * sync_scripture() files the passage and builds the chapter and book
+		 * above it, the same way the sermon screen does.
+		 */
+		SermonMeta::sync_scripture( $sermon_id );
+
 		$books = get_the_terms( $source_id, 'wpfc_bible_book' );
 		if ( $books && ! is_wp_error( $books ) ) {
 			/*
@@ -735,7 +747,9 @@ class SermonManagerImporter {
 			);
 
 			if ( $book_ids ) {
-				wp_set_object_terms( $sermon_id, $book_ids, 'scsl_scripture' );
+				// Appended, so the books Sermon Manager recorded and the
+				// passage just filed from the meta do not replace each other.
+				wp_set_object_terms( $sermon_id, $book_ids, 'scsl_scripture', true );
 			}
 		}
 

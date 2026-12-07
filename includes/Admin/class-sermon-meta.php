@@ -1329,17 +1329,25 @@ class SermonMeta {
 		}
 
 		$all = array_filter( array_merge( [ $focus ], $passages ) );
-		if ( ! $all ) return;
 
 		// Looked up before created: a passage already filed under its chapter
 		// would otherwise be created again at the root.
-		$term_ids = \SeedcastSermonLibrary\Scripture\Terms::ensure_all(
-			array_map( 'sanitize_text_field', $all )
-		);
+		$term_ids = $all
+			? \SeedcastSermonLibrary\Scripture\Terms::ensure_all( array_map( 'sanitize_text_field', $all ) )
+			: [];
 
-		if ( $term_ids ) {
-			wp_set_object_terms( $post_id, $term_ids, 'scsl_scripture' );
-		}
+		/*
+		 * Written even when the list is empty, because an empty list is how a
+		 * passage comes off a sermon.
+		 *
+		 * Returning early instead left the sermon filed under whatever it used
+		 * to say. A reference typed wrongly and then cleared kept its passage
+		 * page listing the sermon, kept being counted in the index, and could
+		 * not be put right from the sermon screen at all. Clearing some of the
+		 * passages always worked, since the shorter list replaced the old one,
+		 * which is what made the whole-list case easy to miss.
+		 */
+		wp_set_object_terms( $post_id, $term_ids, 'scsl_scripture' );
 	}
 
 	private function save_fields( int $post_id, array $fields, array $post_data ): void {
