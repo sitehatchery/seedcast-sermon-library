@@ -438,9 +438,17 @@ while ( have_posts() ) :
 	if ( class_exists( '\\Seedcast\\Core\\Blurb' ) ) :
 		$scsl_blurb_date = '';
 		if ( $scsl_rec_date ) {
+			/*
+			 * Read as UTC, because that is what a recorded date is: a plain
+			 * day, with no time and no place. strtotime() makes it midnight
+			 * UTC, so converting it to the church's own timezone moved it to
+			 * the day before for every church west of UTC, and the page
+			 * showed one date in its header and another in this paragraph.
+			 */
 			$scsl_blurb_date = wp_date(
 				(string) get_option( 'date_format', 'F j, Y' ),
-				(int) strtotime( (string) $scsl_rec_date )
+				(int) strtotime( (string) $scsl_rec_date ),
+				new DateTimeZone( 'UTC' )
 			);
 		}
 

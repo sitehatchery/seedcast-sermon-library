@@ -10,7 +10,7 @@
  * Only books with sermons are listed. Sixty-six names, most of them leading
  * nowhere, would bury the twenty a church has actually taught.
  *
- * Override in a theme at sermon-library/index/index-scripture.php.
+ * Override in a theme at seedcast-sermon-library/index/index-scripture.php.
  *
  * @package SeedcastSermonLibrary
  */

@@ -3,7 +3,7 @@ Contributors: seedcast
 Tags: sermons, church, preaching, bible, audio
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 2.80.2
+Stable tag: 2.80.3
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -224,9 +224,13 @@ Yes. Scripture uses a structured passage picker. Visitors can filter by book, an
 
 Yes. Sermon Library is tested with Elementor and Divi. When a dedicated SEO plugin is active, Sermon Library lets it handle standard metadata while still adding sermon-specific structured data.
 
+= Can I change the templates in my theme? =
+
+Yes. Copy any file from the plugin's templates folder to your-theme/seedcast-sermon-library/, keeping the same path below that, and your copy is used instead. For example your-theme/seedcast-sermon-library/single/single-sermon.php, or your-theme/seedcast-sermon-library/partials/sermon-list-item.php.
+
 = Does deactivating the plugin delete anything? =
 
-No. Sermons, series and speakers remain in the database.
+No. Sermons, series and speakers remain in the database. Deleting the plugin removes its settings but still leaves your sermons, series and speakers in place.
 
 == Screenshots ==
 
@@ -240,6 +244,26 @@ No. Sermons, series and speakers remain in the database.
 8. Completeness drill-down showing what needs work
 
 == Changelog ==
+
+= 2.80.3 =
+
+* A sermon saved with no recorded date appears in your lists again. Every list, archive and the podcast feed sorts by that date, and a sermon with nothing in the field was left out of them altogether rather than sorted last: published, reachable at its own address, and missing from its series page, its speaker page and the feed. Existing sermons are put right on upgrade.
+* The podcast feed no longer fetches every episode's audio file to measure it while somebody is waiting for the feed. Up to fifty requests went out to work out the file sizes, every time anybody or anything asked for the feed. Sizes are measured once, in the background, and simply read from then on.
+* Permissions: reordering your series or speaker list now only renumbers those rows, and only ones you may edit. Starting a service bulletin from a sermon asks Bulletin Library whether you may create one, and whether you may publish it, instead of assuming that editing the sermon settles it.
+* A backslash or a curly quote typed into a sermon field survives being saved. A Windows file path or a snippet of pattern lost a backslash on every save, and a label on an external link could come back with u2019 in the middle of it.
+* Exporting and importing keeps the link between a sermon and its series and speaker when the name has an apostrophe or a dash in it. The two sides of the file spelled the name differently, so after a move those sermons arrived with no series and no speaker and nothing said so. Files already exported the old way are matched as well, and an import can no longer clear a link it has nothing to put in its place.
+* An import brings in the featured images it was told to. It skipped any sermon that could fall back to its series image, which is most of them.
+* Importing files the passages on each sermon properly, and no longer undoes that filing a few lines later.
+* The sermon page shows one date, not two. Churches west of UTC saw the recorded date in the page header and the day before it in the closing paragraph.
+* A second sermon list on the same page no longer borrows the first one's page links and filter bar when it has nothing to show.
+* Turning passage pages off no longer switches off the redirects from your old plugin's addresses and from retired topics. Those were never about passage pages.
+* A page of your own at /topic/ or /scripture/ stays yours. The index pages added in 2.80.0 promised that and did not keep it.
+* Theme template overrides work where the templates say to put them: your-theme/seedcast-sermon-library/. The loader had only ever looked in a differently named folder, so anyone who followed the instructions had an override that did nothing.
+* Faster passage pages, topic pages, series pages, the sermon list's filter bar and the completeness filter. Each was asking the database once per sermon for something it could ask for once, and the passage and topic pages were building a complete copy of every sermon, transcripts included, to read an id off each one.
+* Exporting a large library no longer runs out of memory: the file is written as it is built rather than assembled whole and then copied.
+* Importing a large file no longer runs out of time. Pictures are fetched over the following minutes instead of one at a time while the import waits, which is what used to stop a big import finishing.
+* Deleting the plugin now removes the settings it wrote. About thirty were left behind, including everything under Podcast, and one of them stopped a reinstall re-running a repair it needs to run. Your sermons, series and speakers are still left alone.
+* The Documentation and Seedcast AI Engine links on the Plugins screen appear once instead of twice, and the plugin no longer creates a database table nothing ever used.
 
 = 2.80.2 =
 
@@ -299,6 +323,10 @@ No. Sermons, series and speakers remain in the database.
 Complete historical changelog: see `changelog.txt`.
 
 == Upgrade Notice ==
+
+= 2.80.3 =
+
+Sermons with no recorded date were missing from every list and from the podcast feed; they are back. The feed no longer measures every audio file while a listener waits, exports and imports keep series and speaker links on names with apostrophes, and deleting the plugin now removes its settings.
 
 = 2.80.2 =
 

@@ -60,44 +60,151 @@ class Exporter {
 
 		if ( ! current_user_can( 'manage_options' ) ) wp_die( esc_html__( 'Unauthorized.', 'seedcast-sermon-library' ) );
 
-		$data = [
-			'format'    => 'seedcast-sermon-library',
-			'version'   => '1.0',
-			'exported'  => gmdate( 'c' ),
-			'site_url'  => get_site_url(),
-			'sermons'   => $this->export_sermons(),
-			'series'    => $this->export_series(),
-			'speakers'  => $this->export_speakers(),
-			'topics'    => $this->export_topics(),
-		];
-
 		$filename = 'sermon-library-export-' . gmdate( 'Y-m-d' ) . '.json';
 
 		header( 'Content-Type: application/json; charset=utf-8' );
 		header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
 		header( 'Pragma: no-cache' );
 
-		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- streaming JSON file download
-		echo wp_json_encode( $data, JSON_PRETTY_PRINT );
+		/*
+		 * Written out as it is built, rather than assembled whole.
+		 *
+		 * Every sermon's transcript, article and Bible study went into one
+		 * array, and then wp_json_encode built a second complete copy of all
+		 * of it as a string before a byte reached the browser. Two copies of a
+		 * library of a few hundred sermons is enough to reach a 128 MB limit,
+		 * and what the church gets for that is a blank page with no
+		 * explanation. There is also no telling in advance how long it takes,
+		 * so the time limit comes off: the alternative is a half-written file
+		 * that looks like a complete one.
+		 */
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_set_time_limit -- Hosts that forbid it raise a warning and keep their own limit, which is the right outcome either way.
+		}
+
+		while ( ob_get_level() > 0 ) {
+			ob_end_clean();
+		}
+
+		echo "{
+";
+		$this->write_line( 'format', 'seedcast-sermon-library' );
+		$this->write_line( 'version', '1.0' );
+		$this->write_line( 'exported', gmdate( 'c' ) );
+		$this->write_line( 'site_url', get_site_url() );
+
+		$this->write_sermons();
+
+		echo ",
+";
+		$this->write_list( 'series', $this->export_series() );
+		echo ",
+";
+		$this->write_list( 'speakers', $this->export_speakers() );
+		echo ",
+";
+		$this->write_list( 'topics', $this->export_topics() );
+		echo "
+}
+";
+
 		exit;
+	}
+
+	/**
+	 * One top-level string value, with its comma.
+	 *
+	 * @param string $key
+	 * @param string $value
+	 * @return void
+	 */
+	private function write_line( string $key, string $value ): void {
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON encoded, in a file download.
+		echo '  ' . wp_json_encode( $key ) . ': ' . wp_json_encode( $value ) . ",
+";
+	}
+
+	/**
+	 * One top-level list, already in memory because it is small.
+	 *
+	 * @param string  $key
+	 * @param array[] $rows
+	 * @return void
+	 */
+	private function write_list( string $key, array $rows ): void {
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON encoded, in a file download.
+		echo '  ' . wp_json_encode( $key ) . ': ' . wp_json_encode( $rows, JSON_PRETTY_PRINT );
+	}
+
+	/**
+	 * The sermons, a page at a time, straight to the browser.
+	 *
+	 * @return void
+	 */
+	private function write_sermons(): void {
+		echo '  "sermons": [';
+
+		$first = true;
+
+		foreach ( $this->sermon_pages() as $rows ) {
+			foreach ( $rows as $row ) {
+				echo $first ? "
+" : ",
+";
+				$first = false;
+
+				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON encoded, in a file download.
+				echo wp_json_encode( $row, JSON_PRETTY_PRINT );
+			}
+
+			flush();
+		}
+
+		echo $first ? ']' : "
+  ]";
 	}
 
 
 	/**
-	 * Export all published and draft sermons.
+	 * The export rows for every sermon, fifty at a time.
 	 *
+	 * A generator, so the download can write each batch out and let go of it
+	 * instead of holding the whole library, transcripts and all, in memory.
+	 *
+	 * @return \Generator
+	 */
+	private function sermon_pages(): \Generator {
+		$page = 1;
+
+		do {
+			$sermons = get_posts( [
+				'post_type'      => 'scsl_sermon',
+				'posts_per_page' => 50,
+				'paged'          => $page,
+				'post_status'    => [ 'publish', 'draft' ],
+				'orderby'        => 'date',
+				'order'          => 'DESC',
+			] );
+
+			if ( ! $sermons ) {
+				return;
+			}
+
+			yield $this->rows_for( $sermons );
+
+			$page++;
+		} while ( true );
+	}
+
+	/**
+	 * Export rows for one batch of sermons.
+	 *
+	 * @param \WP_Post[] $sermons
 	 * @return array[]
 	 */
-	private function export_sermons(): array {
-		$sermons = get_posts( [
-			'post_type'      => 'scsl_sermon',
-			'posts_per_page' => -1,
-			'post_status'    => [ 'publish', 'draft' ],
-			'orderby'        => 'date',
-			'order'          => 'DESC',
-		] );
-
+	private function rows_for( array $sermons ): array {
 		$out = [];
+
 		foreach ( $sermons as $sermon ) {
 			$id         = $sermon->ID;
 			$ext_raw    = get_post_meta( $id, '_scsl_external_links', true );
@@ -128,8 +235,20 @@ class Exporter {
 				'more_label'       => get_post_meta( $id, '_scsl_more_label', true ),
 				'notes_files'      => is_array( $notes_raw ) ? $notes_raw : [],
 				'external_links'   => $ext_raw ? json_decode( $ext_raw, true ) : [],
-				'speaker_title'    => $speaker_id ? get_the_title( $speaker_id ) : '',
-				'series_title'     => $series_id  ? get_the_title( $series_id )  : '',
+				/*
+				 * The stored title, not get_the_title(), which runs the
+				 * curly-quote filter over it. The speaker and series records
+				 * further down this file are written raw, so the two spellings
+				 * of "God's Promises" never matched and an import left every
+				 * one of those sermons with no series and no speaker.
+				 *
+				 * The slug goes out as well, so a name can be matched by
+				 * something that does not depend on punctuation at all.
+				 */
+				'speaker_title'    => $speaker_id ? (string) get_post_field( 'post_title', $speaker_id ) : '',
+				'series_title'     => $series_id  ? (string) get_post_field( 'post_title', $series_id )  : '',
+				'speaker_slug'     => $speaker_id ? (string) get_post_field( 'post_name',  $speaker_id ) : '',
+				'series_slug'      => $series_id  ? (string) get_post_field( 'post_name',  $series_id )  : '',
 				'topics'           => is_wp_error( $topics )    ? [] : $topics,
 				'scripture_terms'  => is_wp_error( $scripture ) ? [] : $scripture,
 				'thumbnail_url'    => get_the_post_thumbnail_url( $id, 'large' ) ?: '',

@@ -149,6 +149,110 @@ class Sermon {
 	}
 
 	/**
+	 * Meta a sermon needs a row for even when it holds nothing.
+	 *
+	 * Every sermon list, archive and feed sorts newest first by recorded date,
+	 * written as a bare meta_key with orderby meta_value. WordPress turns that
+	 * into an INNER JOIN on postmeta, so a sermon with no row at all is not
+	 * sorted last: it is left out of its own series page, its speaker page,
+	 * the sermon archive and the podcast feed, while still being published and
+	 * reachable at its own address. An empty row sorts last and shows up.
+	 *
+	 * @var string[]
+	 */
+	private const SORTED_BY = [ '_scsl_recorded_date' ];
+
+	/**
+	 * Cron hook that gives older sermons the rows the lists sort on.
+	 */
+	public const SORTED_BY_EVENT = 'scsl_backfill_sorted_meta';
+
+	/**
+	 * Give a sermon the meta rows the lists sort on.
+	 *
+	 * On save_post rather than in the sermon screen's own save, because the
+	 * screen is not the only thing that makes sermons: both importers, the AI
+	 * generator and anything posting to the REST route create them without
+	 * ever touching that form.
+	 *
+	 * @param int $post_id
+	 * @return void
+	 */
+	public function ensure_sorted_meta( $post_id ): void {
+		foreach ( self::SORTED_BY as $key ) {
+			// Unique, so an existing row is kept whatever it holds, including
+			// an empty string. Reads the meta cache, which the save primed.
+			add_post_meta( (int) $post_id, $key, '', true );
+		}
+	}
+
+	/**
+	 * Queue the rows for sermons saved before this was guaranteed.
+	 *
+	 * Queued rather than run, as the repairs are: this fires on init, ahead of
+	 * everything a write would set off.
+	 *
+	 * @return void
+	 */
+	public static function backfill_sorted_meta_once(): void {
+		if ( wp_next_scheduled( self::SORTED_BY_EVENT ) ) {
+			return;
+		}
+
+		wp_schedule_single_event( time() + 60, self::SORTED_BY_EVENT );
+	}
+
+	/**
+	 * Cron handler for SORTED_BY_EVENT.
+	 *
+	 * Batched, and queues itself again while a batch comes back full, so a
+	 * library of any size is covered without one long request.
+	 *
+	 * @return int Number of rows written.
+	 */
+	public static function run_scheduled_sorted_backfill(): int {
+		global $wpdb;
+
+		$batch   = 500;
+		$written = 0;
+		$more    = false;
+
+		foreach ( self::SORTED_BY as $key ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A meta_query for posts missing a key cannot be expressed through WP_Query without the same join, and the result is acted on once rather than cached.
+			$ids = $wpdb->get_col(
+				$wpdb->prepare(
+					"SELECT p.ID
+					   FROM {$wpdb->posts} p
+					   LEFT JOIN {$wpdb->postmeta} m
+						 ON m.post_id = p.ID AND m.meta_key = %s
+					  WHERE p.post_type = 'scsl_sermon'
+						AND p.post_status NOT IN ( 'auto-draft', 'inherit' )
+						AND m.post_id IS NULL
+					  LIMIT %d",
+					$key,
+					$batch
+				)
+			);
+
+			foreach ( (array) $ids as $id ) {
+				if ( add_post_meta( (int) $id, $key, '', true ) ) {
+					$written++;
+				}
+			}
+
+			if ( count( (array) $ids ) >= $batch ) {
+				$more = true;
+			}
+		}
+
+		if ( $more ) {
+			wp_schedule_single_event( time() + 60, self::SORTED_BY_EVENT );
+		}
+
+		return $written;
+	}
+
+	/**
 	 * Keep chapter and verse apart in a sermon's address.
 	 *
 	 * A sermon titled "Isaiah 59:16-17" is given the address isaiah-5916-17,
@@ -232,6 +336,7 @@ class Sermon {
 
 	public function register(): void {
 		add_filter( 'wp_insert_post_data', [ $this, 'readable_slug' ], 10, 2 );
+		add_action( 'save_post_scsl_sermon', [ $this, 'ensure_sorted_meta' ], 99, 1 );
 
 		$slug     = get_option( 'scsl_sermon_slug',  'sermon' );
 		$singular = get_option( 'scsl_label_sermon',  '' ) ?: __( 'Sermon',  'seedcast-sermon-library' );

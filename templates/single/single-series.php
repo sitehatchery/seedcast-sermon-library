@@ -55,6 +55,17 @@ while ( have_posts() ) :
 		'meta_key'       => '_scsl_series_id', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 		'meta_value'     => $scsl_post_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 	] );
+	/*
+	 * Primed in two queries before the loops below read them one sermon at a
+	 * time. fields => 'ids' skips the priming WP_Query would have done, so
+	 * each first read was its own query: roughly two per sermon on a page
+	 * that lists the whole series. The speaker page already does this.
+	 */
+	if ( $scsl_all_sermon_ids ) {
+		update_postmeta_cache( $scsl_all_sermon_ids );
+		update_object_term_cache( $scsl_all_sermon_ids, 'scsl_sermon' );
+	}
+
 	$scsl_speaker_ids = [];
 	foreach ( $scsl_all_sermon_ids as $scsl_sid ) {
 		$scsl_spk = get_post_meta( $scsl_sid, '_scsl_speaker_id', true );

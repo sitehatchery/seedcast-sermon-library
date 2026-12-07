@@ -281,9 +281,20 @@ class SettingsPage {
 			'scsl_show_year_filter',
 			'scsl_show_completeness',
 		];
+		/*
+		 * The three that become part of an address.
+		 *
+		 * sanitize_text_field lets a space, a slash and a capital through, and
+		 * any of them in a rewrite slug gives addresses that cannot be reached.
+		 * sanitize_title is what WordPress makes a slug with everywhere else.
+		 */
+		$slugs = [ 'scsl_series_slug', 'scsl_sermon_slug', 'scsl_speaker_slug' ];
+
 		foreach ( $options as $option ) {
 			register_setting( 'scsl_settings', $option, [
-				'sanitize_callback' => 'sanitize_text_field',
+				'sanitize_callback' => in_array( $option, $slugs, true )
+					? 'sanitize_title'
+					: 'sanitize_text_field',
 			] );
 		}
 

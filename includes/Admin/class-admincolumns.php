@@ -126,23 +126,44 @@ class AdminColumns {
 
 	public function ajax_reorder(): void {
 		check_ajax_referer( 'scsl_reorder_series', 'nonce' );
-		if ( ! current_user_can( 'edit_posts' ) ) wp_send_json_error();
-		$order = isset( $_POST['order'] ) ? array_map( 'absint', (array) wp_unslash( $_POST['order'] ) ) : [];
-		foreach ( $order as $position => $post_id ) {
-			if ( ! $post_id ) continue;
-			wp_update_post( [ 'ID' => $post_id, 'menu_order' => $position ] );
-		}
-		wp_send_json_success();
+		$this->save_order( 'scsl_series' );
 	}
 
 	public function ajax_reorder_speakers(): void {
 		check_ajax_referer( 'scsl_reorder_speakers', 'nonce' );
-		if ( ! current_user_can( 'edit_posts' ) ) wp_send_json_error();
+		$this->save_order( 'scsl_speaker' );
+	}
+
+	/**
+	 * Write the order a drag-and-drop left the list in.
+	 *
+	 * The ids arrive in the request, so each one is asked about on its own.
+	 * edit_posts says only that somebody writes something here, and the ids
+	 * were taken as given: a contributor reordering a series list could renumber
+	 * any post, page or other plugin's entry on the site, which bumps its
+	 * modified date and fires every save_post listener behind it. What matters
+	 * is edit_post on that row, and that the row is of the type the screen
+	 * was listing.
+	 *
+	 * @param string $post_type The type the reordered screen lists.
+	 * @return void
+	 */
+	private function save_order( string $post_type ): void {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- check_ajax_referer() ran in the caller.
 		$order = isset( $_POST['order'] ) ? array_map( 'absint', (array) wp_unslash( $_POST['order'] ) ) : [];
+
 		foreach ( $order as $position => $post_id ) {
-			if ( ! $post_id ) continue;
+			if ( ! $post_id || get_post_type( $post_id ) !== $post_type ) {
+				continue;
+			}
+
+			if ( ! current_user_can( 'edit_post', $post_id ) ) {
+				continue;
+			}
+
 			wp_update_post( [ 'ID' => $post_id, 'menu_order' => $position ] );
 		}
+
 		wp_send_json_success();
 	}
 

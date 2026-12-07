@@ -367,10 +367,14 @@ class SeriesEngineRunner {
 
 			// Taxonomies
 			if ( $term_ids ) wp_set_object_terms( $post_id, $term_ids, 'scsl_topic' );
-			if ( $focus ) {
-				$st_id = \SeedcastSermonLibrary\Scripture\Terms::ensure( $focus );
-				if ( $st_id ) wp_set_object_terms( $post_id, [ (int) $st_id ], 'scsl_scripture' );
-			}
+			/*
+			 * Through the one place that files a passage. Filing the focus
+			 * term on its own left the chapter and the book above it unmade,
+			 * so a sermon on John 3:16 was not listed on John 3's page or
+			 * John's, and the meta was already written a few lines up
+			 * without anything keeping the two in step.
+			 */
+			\SeedcastSermonLibrary\Scripture\SermonPassages::file( $post_id );
 		}
 
 		$summary = $dry_run

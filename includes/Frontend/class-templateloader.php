@@ -69,15 +69,48 @@ class TemplateLoader {
 		return $template;
 	}
 
+	/**
+	 * Folders in a theme that may hold an override, in the order tried.
+	 *
+	 * Every template in this plugin tells whoever reads it to copy the file to
+	 * your-theme/seedcast-sermon-library/, and the loader looked only in
+	 * sermon-library/. Those instructions are the only documentation of the
+	 * contract, so a theme that followed them had an override that did nothing
+	 * and quietly went back to plugin markup on every release. Both are looked
+	 * in now: the documented one first, and the old one so a theme that worked
+	 * it out from the code instead keeps working.
+	 *
+	 * @var string[]
+	 */
+	private const THEME_DIRS = [ 'seedcast-sermon-library/', 'sermon-library/' ];
+
+	/**
+	 * A theme's own copy of a template, if it has one.
+	 *
+	 * @param string $path Path below the template folder, e.g. single/single-sermon.php.
+	 * @return string Full path, or an empty string.
+	 */
+	public static function in_theme( string $path ): string {
+		foreach ( self::THEME_DIRS as $dir ) {
+			$found = locate_template( $dir . $path );
+
+			if ( $found ) {
+				return (string) $found;
+			}
+		}
+
+		return '';
+	}
+
 	private function locate( string $path, string $fallback ): string {
-		$theme_file = locate_template( 'sermon-library/' . $path );
+		$theme_file = self::in_theme( $path );
 		if ( $theme_file ) return $theme_file;
 		$plugin_file = SCSL_PLUGIN_DIR . 'templates/' . $path;
 		return file_exists( $plugin_file ) ? $plugin_file : $fallback;
 	}
 
 	public static function partial( string $name, array $args = [] ): void {
-		$theme_file = locate_template( 'sermon-library/partials/' . $name . '.php' );
+		$theme_file = self::in_theme( 'partials/' . $name . '.php' );
 		$file = $theme_file ?: SCSL_PLUGIN_DIR . 'templates/partials/' . $name . '.php';
 		if ( ! file_exists( $file ) ) return;
 		if ( $args ) extract( $args, EXTR_SKIP ); // phpcs:ignore WordPress.PHP.DontExtract.extract_extract -- intentional: passing named variables to template partials

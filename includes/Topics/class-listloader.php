@@ -3,7 +3,7 @@ namespace SeedcastSermonLibrary\Topics;
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-use SeedcastSermonLibrary\Frontend\BulletinLibraryBridge;
+use SeedcastSermonLibrary\Frontend\SermonCard;
 use SeedcastSermonLibrary\Scripture\ListLoader as ScriptureList;
 use SeedcastSermonLibrary\Scripture\ScriptureParser;
 
@@ -58,6 +58,134 @@ class ListLoader {
 	 */
 	public static function init(): void {
 		add_action( 'rest_api_init', [ self::class, 'register_route' ] );
+
+		foreach ( [
+			'save_post_scsl_sermon',
+			'deleted_post',
+			'set_object_terms',
+			'created_scsl_topic',
+			'edited_scsl_topic',
+			'delete_scsl_topic',
+			'created_scsl_scripture',
+			'edited_scsl_scripture',
+			'delete_scsl_scripture',
+		] as $hook ) {
+			add_action( $hook, [ self::class, 'forget_books' ] );
+		}
+	}
+
+	/** Which books each subject leans on, worked out in one pass. */
+	private const BOOKS_KEY = 'scsl_topic_books';
+
+	/** That map, once per request. */
+	private static $books_by_topic = null;
+
+	/**
+	 * Which books of the Bible each subject leans on, and how often.
+	 *
+	 * One query and one pass, for every subject at once.
+	 *
+	 * The section that offers subjects a reader might go to next needs this
+	 * for every other subject on the site, and it used to get it by running a
+	 * full WP_Query per subject with posts_per_page => -1 and no fields, so a
+	 * library with eighty subjects built eighty sets of complete post objects,
+	 * transcripts and all, to count book names off them. That ran on most
+	 * topic pages, because most subjects share no sermons with another and
+	 * this is the fallback for exactly that case, and crawlers walk every
+	 * topic page.
+	 *
+	 * @return array<int, array<string, int>> Topic term id => book => sermons.
+	 */
+	private static function books_by_topic(): array {
+		if ( is_array( self::$books_by_topic ) ) {
+			return self::$books_by_topic;
+		}
+
+		$cached = get_transient( self::BOOKS_KEY );
+
+		if ( is_array( $cached ) ) {
+			self::$books_by_topic = $cached;
+
+			return $cached;
+		}
+
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One join in place of a query per subject; the result is the thing being cached.
+		$rows = $wpdb->get_results(
+			"SELECT topic_tt.term_id AS topic_id, p.ID AS sermon_id, passage.name AS passage
+			   FROM {$wpdb->posts} p
+			   INNER JOIN {$wpdb->term_relationships} tr_topic
+				 ON tr_topic.object_id = p.ID
+			   INNER JOIN {$wpdb->term_taxonomy} topic_tt
+				 ON topic_tt.term_taxonomy_id = tr_topic.term_taxonomy_id
+				AND topic_tt.taxonomy = 'scsl_topic'
+			   INNER JOIN {$wpdb->term_relationships} tr_passage
+				 ON tr_passage.object_id = p.ID
+			   INNER JOIN {$wpdb->term_taxonomy} passage_tt
+				 ON passage_tt.term_taxonomy_id = tr_passage.term_taxonomy_id
+				AND passage_tt.taxonomy = 'scsl_scripture'
+			   INNER JOIN {$wpdb->terms} passage
+				 ON passage.term_id = passage_tt.term_id
+			  WHERE p.post_type = 'scsl_sermon'
+				AND p.post_status = 'publish'",
+			ARRAY_A
+		);
+
+		$map     = [];
+		$counted = [];
+		$book_of = [];
+
+		foreach ( (array) $rows as $row ) {
+			$name = (string) $row['passage'];
+
+			// The same handful of book names comes back thousands of times.
+			if ( ! array_key_exists( $name, $book_of ) ) {
+				$book_of[ $name ] = ScriptureParser::extract_book( $name );
+			}
+
+			$book = $book_of[ $name ];
+
+			if ( ! $book ) {
+				continue;
+			}
+
+			// Once per sermon, as counting the sermons rather than their
+			// references: a sermon on four verses of Romans leans on Romans
+			// once.
+			$mark = $row['topic_id'] . '|' . $row['sermon_id'] . '|' . $book;
+
+			if ( isset( $counted[ $mark ] ) ) {
+				continue;
+			}
+
+			$counted[ $mark ] = true;
+			$topic_id         = (int) $row['topic_id'];
+
+			$map[ $topic_id ][ $book ] = ( $map[ $topic_id ][ $book ] ?? 0 ) + 1;
+		}
+
+		foreach ( $map as &$books ) {
+			arsort( $books );
+		}
+
+		unset( $books );
+
+		set_transient( self::BOOKS_KEY, $map, DAY_IN_SECONDS );
+		self::$books_by_topic = $map;
+
+		return $map;
+	}
+
+	/**
+	 * Throw the map away: a sermon, a subject or a passage changed.
+	 *
+	 * @return void
+	 */
+	public static function forget_books(): void {
+		self::$books_by_topic = null;
+
+		delete_transient( self::BOOKS_KEY );
 	}
 
 	/**
@@ -109,6 +237,48 @@ class ListLoader {
 				],
 			]
 		) );
+	}
+
+	/** Sermon ids already fetched in this request, by topic id. */
+	private static $listed = [];
+
+	/**
+	 * Ids of every sermon filed under a topic, newest first.
+	 *
+	 * The whole set, for the summary, for keeping these out of the related
+	 * sections and for counting articles. Only the first batch is drawn, so
+	 * this asks for ids rather than building a post object, with its meta and
+	 * terms, for every sermon on the subject and then reading one number off
+	 * each. The page's own comment said ids only; the code did not.
+	 *
+	 * @return int[]
+	 */
+	public static function for_topic_ids( \WP_Term $term ): array {
+		$term_id = (int) $term->term_id;
+
+		if ( isset( self::$listed[ $term_id ] ) ) {
+			return self::$listed[ $term_id ];
+		}
+
+		$query = new \WP_Query( array_merge(
+			self::base_args( -1, 0 ),
+			[
+				'fields'        => 'ids',
+				'no_found_rows' => true,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				'tax_query' => [
+					[
+						'taxonomy' => 'scsl_topic',
+						'field'    => 'term_id',
+						'terms'    => [ $term_id ],
+					],
+				],
+			]
+		) );
+
+		self::$listed[ $term_id ] = array_map( 'intval', $query->posts );
+
+		return self::$listed[ $term_id ];
 	}
 
 	/**
@@ -258,14 +428,11 @@ class ListLoader {
 
 		$scores = [];
 		$shared = [];
-		$terms  = [];
 
-		foreach ( get_terms( [ 'taxonomy' => 'scsl_topic', 'hide_empty' => true ] ) as $other ) {
-			if ( ! $other instanceof \WP_Term || (int) $other->term_id === (int) $term->term_id ) {
+		foreach ( self::books_by_topic() as $other_id => $theirs ) {
+			if ( (int) $other_id === (int) $term->term_id || ! $theirs ) {
 				continue;
 			}
-
-			$theirs = self::books_of( wp_list_pluck( self::for_topic( $other, -1 )->posts, 'ID' ) );
 
 			/*
 			 * Ordered by what the other subject leans on, not this one.
@@ -293,8 +460,7 @@ class ListLoader {
 				continue;
 			}
 
-			$id            = (int) $other->term_id;
-			$terms[ $id ]  = $other;
+			$id            = (int) $other_id;
 			$shared[ $id ] = $common;
 			$scores[ $id ] = $score;
 		}
@@ -305,8 +471,15 @@ class ListLoader {
 		$store = [];
 
 		foreach ( array_slice( $scores, 0, self::RELATED, true ) as $id => $score ) {
+			// Only the few that are actually shown are fetched as terms.
+			$other = get_term( $id, 'scsl_topic' );
+
+			if ( ! $other instanceof \WP_Term ) {
+				continue;
+			}
+
 			$out[] = [
-				'term'   => $terms[ $id ],
+				'term'   => $other,
 				'shared' => count( $shared[ $id ] ),
 
 				// Named rather than counted. "Also from Romans and Luke" is
@@ -374,8 +547,15 @@ class ListLoader {
 	 */
 	private static function books_of( array $sermon_ids ): array {
 		$books = [];
+		$ids   = array_map( 'intval', $sermon_ids );
 
-		foreach ( $sermon_ids as $sermon_id ) {
+		// One query for every sermon's passages. Called with ids, which means
+		// nothing has primed them, so each read below went on its own.
+		if ( $ids ) {
+			update_object_term_cache( $ids, 'scsl_sermon' );
+		}
+
+		foreach ( $ids as $sermon_id ) {
 			$seen = [];
 
 			foreach ( (array) get_the_terms( (int) $sermon_id, 'scsl_scripture' ) as $passage ) {
@@ -467,7 +647,7 @@ class ListLoader {
 		$html = '';
 
 		foreach ( $query->posts as $post ) {
-			$html .= BulletinLibraryBridge::card( $post );
+			$html .= SermonCard::render( $post );
 		}
 
 		return new \WP_REST_Response( [
@@ -486,7 +666,7 @@ class ListLoader {
 	 * @return \WP_REST_Response
 	 */
 	private static function articles_batch( \WP_Term $term, int $offset ): \WP_REST_Response {
-		$listed = wp_list_pluck( self::for_topic( $term, -1 )->posts, 'ID' );
+		$listed = self::for_topic_ids( $term );
 
 		$with_article = array_values( array_filter( $listed, static function ( $id ) {
 			return '' !== trim( (string) get_post_meta( (int) $id, '_scsl_article_body', true ) );

@@ -9,7 +9,7 @@
  * Alphabetical rather than by count: a reader scanning for "Prayer" knows
  * where in the alphabet to look and has no idea how often it was preached.
  *
- * Override in a theme at sermon-library/index/index-topic.php.
+ * Override in a theme at seedcast-sermon-library/index/index-topic.php.
  *
  * @package SeedcastSermonLibrary
  */

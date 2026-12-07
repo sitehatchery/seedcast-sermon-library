@@ -43,6 +43,15 @@ class ProBridge {
 	const POST_TYPE = 'scsl_sermon';
 
 	/**
+	 * The last article title taken from the article's own first heading.
+	 *
+	 * Kept apart from the title on the sermon so the two can be compared, which
+	 * is the only way to tell a title nobody has touched from one somebody
+	 * typed. See set_article_title().
+	 */
+	const DERIVED_TITLE = '_scsl_article_title_derived';
+
+	/**
 	 * The top level menu this plugin's screens live under.
 	 */
 	const MENU = 'seedcast-sermon-library';
@@ -976,10 +985,41 @@ class ProBridge {
 
 		if ( '' === $title ) return;
 
-		// Only when it has actually moved, so a title somebody typed over the
-		// derived one is not put back on every save.
-		if ( $title !== (string) get_post_meta( $post_id, '_scsl_article_title', true ) ) {
-			update_post_meta( absint( $post_id ), '_scsl_article_title', $title );
+		$current = (string) get_post_meta( $post_id, '_scsl_article_title', true );
+		$derived = (string) get_post_meta( $post_id, self::DERIVED_TITLE, true );
+
+		/*
+		 * Whether the title on the sermon is still the one taken from the
+		 * article, or one a person typed over it.
+		 *
+		 * This used to compare the heading with the stored title, which is
+		 * exactly what the editor had just saved: a title that differed was
+		 * read as out of date and written over, so an article beginning
+		 * "<h2>Standing Firm</h2>" could not be called "Standing Firm in
+		 * Ephesians 6". It reverted on Update with nothing to explain why.
+		 *
+		 * What tells the two apart is the last title this derived, kept under
+		 * a key of its own. A stored title that still matches it was never
+		 * touched by anybody; one that does not is somebody's wording.
+		 *
+		 * On a sermon saved before that key existed, $derived is empty and a
+		 * title that differs from the heading is left alone, which is the safe
+		 * direction. A title that does match starts following the heading
+		 * again after one save.
+		 */
+		$ours = ( '' === $current || $current === $derived );
+
+		/*
+		 * Remembered whether or not it is used. A person's title stays theirs,
+		 * and the heading they typed over is still what the next comparison
+		 * has to be made against.
+		 */
+		update_post_meta( $post_id, self::DERIVED_TITLE, $title );
+
+		if ( ! $ours || $current === $title ) {
+			return;
 		}
+
+		update_post_meta( $post_id, '_scsl_article_title', $title );
 	}
 }

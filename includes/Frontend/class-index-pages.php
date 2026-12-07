@@ -35,11 +35,20 @@ final class IndexPages {
 	/** Cached book list, rebuilt whenever a sermon or a passage changes. */
 	private const CACHE_KEY = 'scsl_scripture_index_books';
 
+	/** Which of these addresses a real page already occupies. */
+	private const TAKEN_KEY = 'scsl_index_pages_taken';
+
 	/**
 	 * @return void
 	 */
 	public function init(): void {
 		add_action( 'init', [ $this, 'add_rewrite' ] );
+
+		// A church can put a real page at one of these addresses at any time,
+		// or take it away again.
+		foreach ( [ 'save_post_page', 'deleted_post', 'trashed_post', 'untrashed_post' ] as $hook ) {
+			add_action( $hook, [ self::class, 'recheck_taken' ] );
+		}
 		add_filter( 'query_vars', [ $this, 'query_vars' ] );
 		add_action( 'parse_query', [ $this, 'shape_query' ] );
 		add_filter( 'template_include', [ $this, 'template' ], 20 );
@@ -67,11 +76,71 @@ final class IndexPages {
 	 * @return void
 	 */
 	public function add_rewrite(): void {
-		if ( scsl_passage_pages_on() ) {
+		$taken = self::taken();
+
+		if ( scsl_passage_pages_on() && ! in_array( 'scripture', $taken, true ) ) {
 			add_rewrite_rule( '^scripture/?$', 'index.php?' . self::VAR . '=scripture', 'top' );
 		}
 
-		add_rewrite_rule( '^topic/?$', 'index.php?' . self::VAR . '=topic', 'top' );
+		if ( ! in_array( 'topic', $taken, true ) ) {
+			add_rewrite_rule( '^topic/?$', 'index.php?' . self::VAR . '=topic', 'top' );
+		}
+	}
+
+	/**
+	 * The addresses here that a church's own page already answers.
+	 *
+	 * These rules go in at the top, where WordPress matches them before it
+	 * looks for a page of that name, so a church that had published a page at
+	 * /topic/ lost it the moment this plugin updated: the promise two
+	 * paragraphs up was not kept. Asked here instead, and the rule is simply
+	 * not registered for an address that is already somebody's page.
+	 *
+	 * Kept in an option because this is read on init on every request, and
+	 * looking both pages up each time would be two queries for an answer that
+	 * changes about as often as a church rebuilds its menu.
+	 *
+	 * @return string[]
+	 */
+	private static function taken(): array {
+		$taken = get_option( self::TAKEN_KEY, null );
+
+		if ( is_array( $taken ) ) {
+			return $taken;
+		}
+
+		$taken = [];
+
+		foreach ( array_keys( self::INTRO_OPTION ) as $which ) {
+			$page = get_page_by_path( $which );
+
+			if ( $page instanceof \WP_Post && 'publish' === $page->post_status ) {
+				$taken[] = $which;
+			}
+		}
+
+		update_option( self::TAKEN_KEY, $taken );
+
+		return $taken;
+	}
+
+	/**
+	 * Look again, after a page was published, trashed or deleted.
+	 *
+	 * The rewrite rules are only rewritten when the answer actually changed,
+	 * since that is the expensive half and almost every page save leaves this
+	 * alone.
+	 *
+	 * @return void
+	 */
+	public static function recheck_taken(): void {
+		$before = get_option( self::TAKEN_KEY, null );
+
+		delete_option( self::TAKEN_KEY );
+
+		if ( self::taken() !== $before ) {
+			update_option( 'scsl_flush_rewrite_rules', '1' );
+		}
 	}
 
 	/**
@@ -135,7 +204,7 @@ final class IndexPages {
 		status_header( 200 );
 
 		$path       = 'index/index-' . $which . '.php';
-		$theme_file = locate_template( 'sermon-library/' . $path );
+		$theme_file = TemplateLoader::in_theme( $path );
 
 		if ( $theme_file ) {
 			return $theme_file;

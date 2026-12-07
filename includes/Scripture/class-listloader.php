@@ -1,7 +1,7 @@
 <?php
 namespace SeedcastSermonLibrary\Scripture;
 
-use SeedcastSermonLibrary\Frontend\BulletinLibraryBridge;
+use SeedcastSermonLibrary\Frontend\SermonCard;
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
@@ -37,6 +37,39 @@ class ListLoader {
 	public static function init(): void {
 		add_action( 'rest_api_init', [ self::class, 'register_route' ] );
 		add_action( 'wp_enqueue_scripts', [ self::class, 'register_script' ] );
+
+		foreach ( [ 'created_scsl_scripture', 'edited_scsl_scripture', 'delete_scsl_scripture' ] as $hook ) {
+			add_action( $hook, [ self::class, 'terms_changed' ] );
+		}
+	}
+
+	/** How long an overlap set is kept. */
+	private const OVERLAP_FOR = WEEK_IN_SECONDS;
+
+	/** Overlap sets already worked out in this request, by term id. */
+	private static $overlaps = [];
+
+	/** Cross-referenced sermon ids already fetched in this request, by term id. */
+	private static $listed = [];
+
+	/**
+	 * The number that makes every cached overlap set stale at once.
+	 *
+	 * @return int
+	 */
+	private static function term_generation(): int {
+		return max( 1, (int) get_option( 'scsl_scripture_generation', 1 ) );
+	}
+
+	/**
+	 * A passage term was added, renamed or removed.
+	 *
+	 * @return void
+	 */
+	public static function terms_changed(): void {
+		self::$overlaps = [];
+
+		update_option( 'scsl_scripture_generation', self::term_generation() + 1 );
 	}
 
 	/**
@@ -111,25 +144,101 @@ class ListLoader {
 	 * @return int[]
 	 */
 	public static function overlapping_terms( \WP_Term $term ): array {
-		$ids = [ (int) $term->term_id ];
+		$term_id = (int) $term->term_id;
 
-		$all = get_terms( [ 'taxonomy' => 'scsl_scripture', 'hide_empty' => true ] );
+		if ( isset( self::$overlaps[ $term_id ] ) ) {
+			return self::$overlaps[ $term_id ];
+		}
+
+		/*
+		 * Kept, because working this out means parsing two references for
+		 * every passage term on the site: two thousand of them on a library
+		 * of any age, on every passage page, and again for every batch
+		 * fetched from the public endpoint behind the "show more" button.
+		 *
+		 * What it depends on is only which terms exist and what they are
+		 * called, so it is thrown away when one is added, renamed or removed,
+		 * and not when a sermon is filed. Which sermons those terms hold is
+		 * settled by the query this feeds, every time it runs. That is also
+		 * why empty terms are no longer skipped: leaving them out made the
+		 * answer depend on where sermons were filed, so filing one under a
+		 * passage nothing had used yet would have left it out of its own
+		 * chapter's page until the cache expired.
+		 */
+		$key    = 'scsl_overlap_' . self::term_generation() . '_' . $term_id;
+		$cached = get_transient( $key );
+
+		if ( is_array( $cached ) ) {
+			self::$overlaps[ $term_id ] = $cached;
+
+			return $cached;
+		}
+
+		$ids = [ $term_id ];
+
+		// Names alone: a WP_Term object for every passage on the site is
+		// thousands of objects built to read one property off each.
+		$all = get_terms( [
+			'taxonomy'   => 'scsl_scripture',
+			'hide_empty' => false,
+			'fields'     => 'id=>name',
+		] );
 
 		if ( is_wp_error( $all ) ) {
 			return $ids;
 		}
 
-		foreach ( $all as $other ) {
-			if ( (int) $other->term_id === (int) $term->term_id ) {
+		foreach ( (array) $all as $other_id => $other_name ) {
+			if ( (int) $other_id === $term_id ) {
 				continue;
 			}
 
-			if ( ScriptureParser::overlaps( (string) $term->name, (string) $other->name ) ) {
-				$ids[] = (int) $other->term_id;
+			if ( ScriptureParser::overlaps( (string) $term->name, (string) $other_name ) ) {
+				$ids[] = (int) $other_id;
 			}
 		}
 
+		set_transient( $key, $ids, self::OVERLAP_FOR );
+		self::$overlaps[ $term_id ] = $ids;
+
 		return $ids;
+	}
+
+	/**
+	 * Ids of every sermon whose passages touch this term.
+	 *
+	 * The whole set, for the summary, for keeping these out of the book
+	 * section below them and for counting articles. Only the first batch is
+	 * ever drawn, so this asks for ids: the route it replaces,
+	 * cross_referenced( $term, -1 ), built a full post object for every
+	 * sermon, with its meta and terms primed, and then threw all of it away
+	 * but the id. The page's own comment said ids only; the code did not.
+	 *
+	 * @return int[]
+	 */
+	public static function cross_referenced_ids( \WP_Term $term ): array {
+		$term_id = (int) $term->term_id;
+
+		if ( isset( self::$listed[ $term_id ] ) ) {
+			return self::$listed[ $term_id ];
+		}
+
+		$query = new \WP_Query( self::base_args( -1, 0 ) + [
+			'fields'        => 'ids',
+			'no_found_rows' => true,
+			'tax_query'     => [ // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				[
+					'taxonomy'         => 'scsl_scripture',
+					'field'            => 'term_id',
+					'terms'            => self::overlapping_terms( $term ),
+					'include_children' => false,
+				],
+			],
+		] );
+
+		self::$listed[ $term_id ] = array_map( 'intval', $query->posts );
+
+		return self::$listed[ $term_id ];
 	}
 
 	/**
@@ -263,7 +372,7 @@ class ListLoader {
 			// The page excludes its own cross-referenced sermons from this
 			// list, so a batch has to exclude the same ones or rows would
 			// repeat as the reader pages through.
-			$listed = wp_list_pluck( self::cross_referenced( $term, -1 )->posts, 'ID' );
+			$listed = self::cross_referenced_ids( $term );
 			$query  = self::rest_of_book( $book_term, $listed, $per_page, $offset );
 		} else {
 			$query = self::cross_referenced( $term, $per_page, $offset );
@@ -272,7 +381,7 @@ class ListLoader {
 		$html = '';
 
 		foreach ( $query->posts as $post ) {
-			$html .= BulletinLibraryBridge::card( $post );
+			$html .= SermonCard::render( $post );
 		}
 
 		return new \WP_REST_Response( [
@@ -289,7 +398,7 @@ class ListLoader {
 	 * @return \WP_REST_Response
 	 */
 	private static function articles_batch( \WP_Term $term, int $per_page, int $offset ): \WP_REST_Response {
-		$listed = wp_list_pluck( self::cross_referenced( $term, -1 )->posts, 'ID' );
+		$listed = self::cross_referenced_ids( $term );
 
 		$with_article = array_values( array_filter( $listed, static function ( $id ) {
 			return '' !== trim( (string) get_post_meta( (int) $id, '_scsl_article_body', true ) );

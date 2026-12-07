@@ -55,6 +55,11 @@ class Shortcodes {
 		add_action( 'wp_ajax_nopriv_scsl_filter_sermons', [ $this, 'ajax_filter' ] );
 
 		add_action( 'wp_enqueue_scripts', [ $this, 'enqueue_list_script' ] );
+
+		// What the filter bar offers depends on the library, so it is worked
+		// out once and kept until the library changes.
+		add_action( 'save_post_scsl_sermon', [ self::class, 'sermons_changed' ] );
+		add_action( 'deleted_post', [ self::class, 'sermons_changed' ] );
 	}
 
 	public function enqueue_list_script(): void {
@@ -295,19 +300,53 @@ class Shortcodes {
 			return [ 'hide_all' => true ];
 		}
 
+		$meta_query = $query->get( 'meta_query' ) ?: [];
+		$tax_query  = $query->get( 'tax_query'  ) ?: [];
+		$_threshold = absint( get_option( 'scsl_filter_threshold', 0 ) );
+
+		/*
+		 * Kept, because this is the plugin's main public listing and the
+		 * answer is three booleans: whether the speaker, year and book
+		 * dropdowns are worth drawing at all. Working them out means reading
+		 * three meta values for every sermon that matches the filter, which is
+		 * a great deal of work to decide whether to draw a <select>.
+		 *
+		 * Keyed on the filter, and on a number bumped whenever a sermon is
+		 * saved or deleted, so nothing has to go and find the keys to clear.
+		 */
+		$cache_key = 'scsl_filter_flags_' . self::filter_generation() . '_'
+			. md5( (string) wp_json_encode( [ $meta_query, $tax_query, $_threshold ] ) );
+		$cached    = get_transient( $cache_key );
+
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+
 		// Re-query without pagination to get ALL post IDs for analysis
 		$all = get_posts( [
 			'post_type'      => 'scsl_sermon',
 			'post_status'    => 'publish',
 			'posts_per_page' => -1,
 			'fields'         => 'ids',
-			'meta_query'     => $query->get( 'meta_query' ) ?: [], // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-			'tax_query'      => $query->get( 'tax_query'  ) ?: [], // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+			'no_found_rows'  => true,
+			'meta_query'     => $meta_query, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+			'tax_query'      => $tax_query, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
 		] );
 
-		$_threshold = absint( get_option( 'scsl_filter_threshold', 0 ) );
 		if ( $_threshold > 0 && count( $all ) <= $_threshold ) {
+			set_transient( $cache_key, [ 'hide_all' => true ], self::FILTER_CACHE_FOR );
+
 			return [ 'hide_all' => true ];
+		}
+
+		/*
+		 * One query for every sermon's meta, rather than one query each.
+		 * fields => 'ids' tells WP_Query not to prime anything, so the first
+		 * read below went to the database on its own and brought back that
+		 * sermon's whole set of meta, transcript included.
+		 */
+		if ( $all ) {
+			update_postmeta_cache( $all );
 		}
 
 		// Check speaker diversity
@@ -333,7 +372,35 @@ class Shortcodes {
 		}, $all ) ) );
 		if ( count( $books ) <= 1 ) $flags['hide_book'] = true;
 
+		set_transient( $cache_key, $flags, self::FILTER_CACHE_FOR );
+
 		return $flags;
+	}
+
+	/**
+	 * How long the filter-bar answer is kept.
+	 */
+	private const FILTER_CACHE_FOR = 12 * HOUR_IN_SECONDS;
+
+	/**
+	 * The number that makes every cached filter-bar answer stale at once.
+	 *
+	 * @return int
+	 */
+	private static function filter_generation(): int {
+		return max( 1, (int) get_option( 'scsl_filter_generation', 1 ) );
+	}
+
+	/**
+	 * A sermon changed, so the dropdowns may no longer be the right ones.
+	 *
+	 * Bumping one number is the whole invalidation: the old keys are never
+	 * asked for again and expire on their own.
+	 *
+	 * @return void
+	 */
+	public static function sermons_changed(): void {
+		update_option( 'scsl_filter_generation', self::filter_generation() + 1 );
 	}
 
 	/**
@@ -477,7 +544,10 @@ class Shortcodes {
 		// from here.
 		// phpcs:disable WordPress.Security.NonceVerification.Missing
 		$atts = [
-			'per_page'   => absint( wp_unslash( $_POST['per_page']   ?? 10 ) ),
+			// Capped, because this handler answers wp_ajax_nopriv too: a
+			// single unauthenticated POST asking for a hundred thousand would
+			// otherwise render the whole library, card by card.
+			'per_page'   => min( 50, max( 1, absint( wp_unslash( $_POST['per_page'] ?? 10 ) ) ) ),
 			'series_id'  => absint( wp_unslash( $_POST['series_id']  ?? 0 ) ),
 			'speaker_id' => absint( wp_unslash( $_POST['speaker_id'] ?? 0 ) ),
 			'topic'      => sanitize_text_field( wp_unslash( $_POST['topic']   ?? '' ) ),
@@ -563,12 +633,19 @@ class Shortcodes {
 
 		$query = new \WP_Query( $args );
 
+		/*
+		 * Kept before the empty check, and replaced rather than left alone,
+		 * because two of these shortcodes can appear on one page. Returning
+		 * early left the previous block's query here, so a list filtered to a
+		 * series with nothing in it printed "No sermons found." above the
+		 * first list's page links and its filter bar, both describing results
+		 * that were never on the screen.
+		 */
+		$this->last_query = $query;
+
 		if ( ! $query->have_posts() ) {
 			return '<p class="scsl-no-content">' . esc_html__( 'No sermons found.', 'seedcast-sermon-library' ) . '</p>';
 		}
-
-		// Store for pagination
-		$this->last_query = $query;
 
 		ob_start();
 		while ( $query->have_posts() ) {

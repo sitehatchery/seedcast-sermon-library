@@ -173,6 +173,19 @@ class CompletenessFilter {
 
 		$map = [];
 
+		/*
+		 * Primed first. Scoring a sermon reads its post row, its meta and its
+		 * terms, and fields => 'ids' means WP_Query primed none of the three,
+		 * so the first read for each sermon went to the database on its own: a
+		 * query per sermon to work out which band it is in, over the whole
+		 * library. The post row matters as much as the meta here, because the
+		 * featured-image field calls get_post_thumbnail_id(), which loads the
+		 * post before it reads the thumbnail.
+		 */
+		if ( $ids ) {
+			_prime_post_caches( $ids, true, true );
+		}
+
 		foreach ( $ids as $id ) {
 			$score = \Seedcast\Core\Completeness::score_item( Completeness::SOURCE, (int) $id );
 

@@ -15,6 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 use SeedcastSermonLibrary\PDF\PDFGenerator;
 use SeedcastSermonLibrary\Scripture\ScriptureParser;
+use SeedcastSermonLibrary\Scripture\SermonPassages;
 use SeedcastSermonLibrary\Topics\Assignment;
 
 /**
@@ -283,7 +284,7 @@ class SermonMeta {
 	 * @return string
 	 */
 	public static function passages_stamp( string $focus, array $passages ): string {
-		return md5( (string) wp_json_encode( [ trim( $focus ), array_values( array_filter( array_map( 'strval', $passages ) ) ) ] ) );
+		return SermonPassages::stamp( $focus, $passages );
 	}
 
 	public function sermon_scripture_cb( \WP_Post $post ): void {
@@ -398,57 +399,15 @@ class SermonMeta {
 	/**
 	 * A reference split into the parts the picker's controls hold.
 	 *
-	 * One home for the splitting. The control on the page and the rows handed
-	 * to the browser after a generation are built from the same answer, so
-	 * they cannot disagree about where "Romans 1:5-2:14" divides.
+	 * The splitting itself lives with the rest of the passage handling, in
+	 * Scripture\SermonPassages. Kept here under its old name because the Pro
+	 * bridge calls it, and a renamed method is not worth a broken plugin.
 	 *
 	 * @param string $value Reference, for example "Luke 6:37-45".
 	 * @return array<string, string>
 	 */
 	public static function passage_parts( string $value ): array {
-		$parts = [
-			'value'       => $value,
-			'book'        => '',
-			'chapter'     => '',
-			'verse_start' => '',
-			'verse_end'   => '',
-			'chapter_end' => '',
-		];
-
-		if ( '' === trim( $value ) ) {
-			return $parts;
-		}
-
-		$book = ScriptureParser::extract_book( $value );
-
-		if ( ! $book ) {
-			return $parts;
-		}
-
-		$parts['book'] = $book;
-
-		/*
-		 * A passage can run into the next chapter.
-		 *
-		 * Preachers work through a paragraph, and paragraphs do not stop where
-		 * chapters do: "1:5-2:14" is an ordinary thing to preach and could not
-		 * be written here before, so the end chapter was dropped the moment
-		 * anybody saved.
-		 */
-		if ( preg_match( '/(\d+):(\d+)\s*[-\x{2013}]\s*(\d+):(\d+)/u', $value, $m ) ) {
-			$parts['chapter']     = $m[1];
-			$parts['verse_start'] = $m[2];
-			$parts['chapter_end'] = $m[3];
-			$parts['verse_end']   = $m[4];
-		} elseif ( preg_match( '/(\d+):(\d+)(?:\s*[-\x{2013}]\s*(\d+))?/u', $value, $m ) ) {
-			$parts['chapter']     = $m[1];
-			$parts['verse_start'] = $m[2];
-			$parts['verse_end']   = $m[3] ?? '';
-		} elseif ( preg_match( '/(\d+)$/', trim( substr( $value, strlen( $book ) ) ), $m ) ) {
-			$parts['chapter'] = $m[1];
-		}
-
-		return $parts;
+		return SermonPassages::parts( $value );
 	}
 
 	private function render_passage_picker( string $field_name, string $value, array $books, array $attrs = [] ): void {
@@ -982,88 +941,6 @@ class SermonMeta {
 		<?php
 	}
 
-	// ── SERMON: More (was Resources) ────────────────────────────────────────
-
-	public function sermon_resources_cb( \WP_Post $post ): void {
-		$resources  = get_post_meta( $post->ID, '_scsl_resources', true );
-		$more_label = get_post_meta( $post->ID, '_scsl_more_label', true );
-		$global_label = get_option( 'scsl_tab_more_label', __( 'More', 'seedcast-sermon-library' ) );
-		?>
-		<p>
-			<label style="font-weight:600;display:block;margin-bottom:4px;">
-				<?php esc_html_e( 'Tab Label', 'seedcast-sermon-library' ); ?>
-				<span style="font-weight:400;color:#646970;">: <?php esc_html_e( 'overrides the global setting for this sermon', 'seedcast-sermon-library' ); ?></span>
-			</label>
-			<input type="text" name="scsl_more_label"
-				   value="<?php echo esc_attr( $more_label ); ?>"
-				   class="regular-text"
-				   placeholder="<?php echo esc_attr( $global_label ); ?>" />
-		</p>
-		<p class="description" style="margin-bottom:10px;"><?php esc_html_e( 'Links, notes, books, or any additional resources for this sermon.', 'seedcast-sermon-library' ); ?></p>
-		<?php
-		wp_editor( $resources, 'scsl_resources', [
-			'textarea_name' => 'scsl_resources',
-			'media_buttons' => true,
-			'textarea_rows' => 8,
-			'teeny'         => false,
-		] );
-	}
-
-	// ── SERMON: Social Assets ───────────────────────────────────────────────
-
-	public function sermon_social_cb( \WP_Post $post ): void {
-		$facebook  = get_post_meta( $post->ID, '_scsl_social_facebook',  true );
-		$instagram = get_post_meta( $post->ID, '_scsl_social_instagram', true );
-		$twitter   = get_post_meta( $post->ID, '_scsl_social_twitter',   true );
-		$youtube   = get_post_meta( $post->ID, '_scsl_social_youtube',   true );
-		?>
-		<p>
-			<label for="scsl_social_facebook"><strong><?php esc_html_e( 'Facebook', 'seedcast-sermon-library' ); ?></strong></label>
-			<textarea id="scsl_social_facebook" name="scsl_social_facebook" rows="3" class="large-text"><?php echo esc_textarea( $facebook ); ?></textarea>
-		</p>
-		<p>
-			<label for="scsl_social_instagram"><strong><?php esc_html_e( 'Instagram', 'seedcast-sermon-library' ); ?></strong></label>
-			<textarea id="scsl_social_instagram" name="scsl_social_instagram" rows="3" class="large-text"><?php echo esc_textarea( $instagram ); ?></textarea>
-		</p>
-		<p>
-			<label for="scsl_social_twitter"><strong><?php esc_html_e( 'X / Twitter', 'seedcast-sermon-library' ); ?></strong></label>
-			<textarea id="scsl_social_twitter" name="scsl_social_twitter" rows="3" class="large-text"><?php echo esc_textarea( $twitter ); ?></textarea>
-		</p>
-		<p>
-			<label for="scsl_social_youtube"><strong><?php esc_html_e( 'YouTube Description', 'seedcast-sermon-library' ); ?></strong></label>
-			<textarea id="scsl_social_youtube" name="scsl_social_youtube" rows="3" class="large-text"><?php echo esc_textarea( $youtube ); ?></textarea>
-		</p>
-		<?php
-	}
-
-	// ── SERMON: Asset Status ────────────────────────────────────────────────
-
-	public function sermon_status_cb( \WP_Post $post ): void {
-		$assets = [
-			'transcript_clean' => __( 'Clean Transcript', 'seedcast-sermon-library' ),
-			'article'          => __( 'Article',          'seedcast-sermon-library' ),
-			'bible_study'      => __( 'Bible Study',      'seedcast-sermon-library' ),
-			'description'      => __( 'Description',      'seedcast-sermon-library' ),
-			'featured_image'   => __( 'Featured Image',   'seedcast-sermon-library' ),
-			'social_facebook'  => __( 'Facebook',         'seedcast-sermon-library' ),
-			'social_instagram' => __( 'Instagram',        'seedcast-sermon-library' ),
-			'social_twitter'   => __( 'X / Twitter',      'seedcast-sermon-library' ),
-			'social_youtube'   => __( 'YouTube Desc',     'seedcast-sermon-library' ),
-		];
-		?>
-		<table class="scsl-status-table">
-		<?php foreach ( $assets as $key => $label ) :
-			$status = $this->get_asset_status( $post->ID, $key );
-			?>
-			<tr>
-				<td><?php echo esc_html( $label ); ?></td>
-				<td><span class="scsl-status-badge scsl-status--<?php echo esc_attr( $status ); ?>"><?php echo esc_html( ucfirst( $status ) ); ?></span></td>
-			</tr>
-		<?php endforeach; ?>
-		</table>
-		<?php
-	}
-
 	// ── SAVE ────────────────────────────────────────────────────────────────
 
 	/**
@@ -1111,10 +988,6 @@ class SermonMeta {
 			'_scsl_notes_intro'         => 'textarea',
 			'_scsl_resources'           => 'html',
 			'_scsl_more_label'          => 'text',
-			'_scsl_social_facebook'     => 'textarea',
-			'_scsl_social_instagram'    => 'textarea',
-			'_scsl_social_twitter'      => 'textarea',
-			'_scsl_social_youtube'      => 'textarea',
 			'_scsl_focus_passage'       => 'text',
 			// Podcast Details
 			'_scsl_podcast_audio_length' => 'text',
@@ -1145,7 +1018,9 @@ class SermonMeta {
 				}
 			}
 		}
-		update_post_meta( $post_id, '_scsl_notes_files', $notes_files );
+		// Slashed on the way in: WordPress's meta API unslashes what it is
+		// given, so anything already unslashed loses a level. See save_fields().
+		update_post_meta( $post_id, '_scsl_notes_files', wp_slash( $notes_files ) );
 
 		/*
 		 * Questions.
@@ -1194,7 +1069,7 @@ class SermonMeta {
 			}
 
 			if ( $faq_pairs ) {
-				update_post_meta( $post_id, \SeedcastSermonLibrary\Frontend\Faq::META, $faq_pairs );
+				update_post_meta( $post_id, \SeedcastSermonLibrary\Frontend\Faq::META, wp_slash( $faq_pairs ) );
 			} else {
 				delete_post_meta( $post_id, \SeedcastSermonLibrary\Frontend\Faq::META );
 			}
@@ -1214,20 +1089,23 @@ class SermonMeta {
 				}
 			}
 		}
-		update_post_meta( $post_id, '_scsl_external_links', wp_json_encode( $ext_links ) );
+		// Slashed, and this one matters: JSON writes a curly apostrophe as
+		// ’, and the meta API would take that backslash away and leave
+		// u2019 in the middle of the label.
+		update_post_meta( $post_id, '_scsl_external_links', wp_slash( (string) wp_json_encode( $ext_links ) ) );
 
 		// Repeatable passages
 		$passages = [];
 		if ( isset( $post_data['scsl_other_passages'] ) && is_array( $post_data['scsl_other_passages'] ) ) {
 			foreach ( array_map( 'sanitize_text_field', (array) $post_data['scsl_other_passages'] ) as $p ) {
-				$clean = sanitize_text_field( wp_unslash( $p ) );
+				$clean = sanitize_text_field( $p );
 				if ( $clean ) $passages[] = $clean;
 			}
 		}
 
 		// Focus passage: saved explicitly since field name differs from meta key
 		$focus_for_sync = isset( $post_data['scsl_focus_passage'] )
-			? sanitize_text_field( wp_unslash( $post_data['scsl_focus_passage'] ) )
+			? sanitize_text_field( $post_data['scsl_focus_passage'] )
 			: '';
 
 		/*
@@ -1243,7 +1121,7 @@ class SermonMeta {
 		 */
 		$stored_passages = $scripture_before['passages'];
 		$stored_focus    = $scripture_before['focus'];
-		$stamp           = isset( $post_data['scsl_passages_stamp'] ) ? sanitize_text_field( wp_unslash( $post_data['scsl_passages_stamp'] ) ) : '';
+		$stamp           = isset( $post_data['scsl_passages_stamp'] ) ? sanitize_text_field( $post_data['scsl_passages_stamp'] ) : '';
 
 		if ( '' !== $stamp && self::passages_stamp( $stored_focus, $stored_passages ) !== $stamp ) {
 			$merged = [];
@@ -1268,11 +1146,9 @@ class SermonMeta {
 			}
 		}
 
-		update_post_meta( $post_id, '_scsl_other_passages', $passages );
-		update_post_meta( $post_id, '_scsl_focus_passage', $focus_for_sync );
-
-		// Sync scripture taxonomy
-		$this->sync_scripture_taxonomy( $post_id, $focus_for_sync, $passages );
+		// Stored and filed in one call, which is the point of that class: the
+		// sermon page and the passage page cannot end up disagreeing.
+		SermonPassages::set( $post_id, $focus_for_sync, $passages );
 
 		/*
 		 * And the subjects this sermon is filed under.
@@ -1302,15 +1178,11 @@ class SermonMeta {
 	/**
 	 * Put a sermon into the scripture terms for the passages it uses.
 	 *
-	 * Public and static because the sermon screen is not the only place
-	 * passages are written. AI generation adds references it found, and both
-	 * importers set them wholesale, and every one of those wrote the meta and
-	 * stopped there. The result was a sermon showing its passages on the page,
-	 * each one linking to a passage page that said it had no sermons, because
-	 * the words were stored and the sermon was never filed under them.
-	 *
-	 * Called with no arguments it reads what is on the sermon, so any writer
-	 * can hand off to it after saving without knowing what it saved.
+	 * The filing itself lives in Scripture\SermonPassages, with the storing,
+	 * so a writer cannot do one without the other. Kept here under its old
+	 * name because both importers, the AI generator and the Pro bridge call
+	 * it, and because for a caller that has already stored the passages this
+	 * is still the right thing to ask for.
 	 *
 	 * @param int    $post_id  Sermon ID.
 	 * @param string $focus    Focus passage, or empty to read from the sermon.
@@ -1318,36 +1190,7 @@ class SermonMeta {
 	 * @return void
 	 */
 	public static function sync_scripture( int $post_id, string $focus = '', array $passages = [] ): void {
-		( new self() )->sync_scripture_taxonomy( $post_id, $focus, $passages );
-	}
-
-	private function sync_scripture_taxonomy( int $post_id, string $focus = '', array $passages = [] ): void {
-		// Fall back to DB if not provided (e.g. called from outside save context)
-		if ( $focus === '' && empty( $passages ) ) {
-			$focus    = (string) get_post_meta( $post_id, '_scsl_focus_passage',  true );
-			$passages = (array)  get_post_meta( $post_id, '_scsl_other_passages', true );
-		}
-
-		$all = array_filter( array_merge( [ $focus ], $passages ) );
-
-		// Looked up before created: a passage already filed under its chapter
-		// would otherwise be created again at the root.
-		$term_ids = $all
-			? \SeedcastSermonLibrary\Scripture\Terms::ensure_all( array_map( 'sanitize_text_field', $all ) )
-			: [];
-
-		/*
-		 * Written even when the list is empty, because an empty list is how a
-		 * passage comes off a sermon.
-		 *
-		 * Returning early instead left the sermon filed under whatever it used
-		 * to say. A reference typed wrongly and then cleared kept its passage
-		 * page listing the sermon, kept being counted in the index, and could
-		 * not be put right from the sermon screen at all. Clearing some of the
-		 * passages always worked, since the shorter list replaced the old one,
-		 * which is what made the whole-list case easy to miss.
-		 */
-		wp_set_object_terms( $post_id, $term_ids, 'scsl_scripture' );
+		SermonPassages::file( $post_id, $focus, $passages );
 	}
 
 	private function save_fields( int $post_id, array $fields, array $post_data ): void {
@@ -1361,7 +1204,10 @@ class SermonMeta {
 			// Skip fields not present in the POST (allows partial saves)
 			if ( ! isset( $post_data[ $post_key ] ) ) continue;
 
-			$raw = wp_unslash( $post_data[ $post_key ] );
+			// Unslashed once already, where $post_data was taken from $_POST.
+			// Twice ate a real backslash, so a path or a regex typed into any
+			// field lost one every time the sermon was saved.
+			$raw = $post_data[ $post_key ];
 
 			switch ( $type ) {
 				case 'url':
@@ -1386,24 +1232,36 @@ class SermonMeta {
 					break;
 			}
 
-			// Skip the DB write if the value hasn't changed.
-			// get_post_meta() returns an array of values (with outer array from cache);
-			// the [0] is the stored serialized value.
+			/*
+			 * Skipped only when a row already holds this value.
+			 * get_post_meta() returns an array of values (with outer array
+			 * from cache); the [0] is the stored value.
+			 *
+			 * A key missing from the database is not the same as one holding
+			 * an empty string, which is why the row is counted separately from
+			 * its value. Every sermon list, archive and feed orders by
+			 * _scsl_recorded_date with a bare meta_key, which WordPress turns
+			 * into an INNER JOIN on postmeta, so a sermon with no row at all
+			 * drops out of its own series page, its speaker page, the archive
+			 * and the podcast feed rather than sorting last.
+			 */
+			$stored  = array_key_exists( $meta_key, $existing_meta );
 			$current = $existing_meta[ $meta_key ][0] ?? '';
-			if ( (string) $current === (string) $value ) continue;
 
-			update_post_meta( $post_id, $meta_key, $value );
+			if ( $stored && (string) $current === (string) $value ) {
+				continue;
+			}
+
+			/*
+			 * Slashed again on the way to the database, because the meta API
+			 * unslashes whatever it is given: it is written for $_POST data
+			 * passed straight through. $post_data was unslashed once at the
+			 * top of save(), so without this a path or a regex typed into any
+			 * field lost a backslash on every save, and an unslash here as
+			 * well, which is what the code used to do, lost two.
+			 */
+			update_post_meta( $post_id, $meta_key, wp_slash( $value ) );
 		}
-	}
-
-	private function get_asset_status( int $post_id, string $key ): string {
-		global $wpdb;
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$status = $wpdb->get_var( $wpdb->prepare(
-			"SELECT status FROM {$wpdb->prefix}scsl_asset_status WHERE sermon_id = %d AND asset_key = %s",
-			$post_id, $key
-		) );
-		return $status ? $status : 'pending';
 	}
 
 	/**

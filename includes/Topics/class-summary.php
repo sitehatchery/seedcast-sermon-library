@@ -56,7 +56,7 @@ class Summary extends PageSummary {
 	 * @return int[]
 	 */
 	protected static function sermon_ids( \WP_Term $term ): array {
-		return wp_list_pluck( ListLoader::for_topic( $term, -1 )->posts, 'ID' );
+		return ListLoader::for_topic_ids( $term );
 	}
 
 	/**

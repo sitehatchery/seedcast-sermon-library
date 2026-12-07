@@ -10,6 +10,8 @@
 
 namespace SeedcastSermonLibrary\Admin;
 
+use SeedcastSermonLibrary\Import\PendingImages;
+
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 /**
@@ -119,6 +121,16 @@ class JsonImporter {
 			wp_die( esc_html__( 'Unauthorized.', 'seedcast-sermon-library' ) );
 		}
 
+		/*
+		 * However long it takes. There is no telling in advance how big the
+		 * file is, and a half-finished import is worse than a slow one: it
+		 * leaves a library that looks imported and is not, with nothing to say
+		 * where it stopped.
+		 */
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_set_time_limit -- Hosts that forbid it raise a warning and keep their own limit, which is the right outcome either way.
+		}
+
 		// Validate upload
 		if ( empty( $_FILES['scsl_json_file']['tmp_name'] ) ) {
 			wp_die( esc_html__( 'No file uploaded.', 'seedcast-sermon-library' ) );
@@ -165,6 +177,29 @@ class JsonImporter {
 	}
 
 	/**
+	 * The id a sermon's speaker or series reference points at.
+	 *
+	 * @param string             $title     Name as the file spells it.
+	 * @param string             $slug      Slug as the file spells it, if it carries one.
+	 * @param array<string, int> $title_map Names seen earlier in this import.
+	 * @param array<string, int> $slug_map  Slugs seen earlier in this import.
+	 * @return int Post ID, or 0 when the file names something it did not bring.
+	 */
+	private static function linked_id( string $title, string $slug, array $title_map, array $slug_map ): int {
+		if ( '' !== $title && isset( $title_map[ $title ] ) ) {
+			return (int) $title_map[ $title ];
+		}
+
+		$by_slug = sanitize_title( '' !== $slug ? $slug : $title );
+
+		if ( '' !== $by_slug && isset( $slug_map[ $by_slug ] ) ) {
+			return (int) $slug_map[ $by_slug ];
+		}
+
+		return 0;
+	}
+
+	/**
 	 * Run the full import and return result counts.
 	 *
 	 * @param array  $data          Decoded export JSON.
@@ -205,8 +240,19 @@ class JsonImporter {
 			}
 		}
 
-		// ── 2. Speakers ────────────────────────────────────────────────────
+		/*
+		 * ── 2. Speakers ───────────────────────────────────────────────────
+		 *
+		 * Kept by slug as well as by title. A sermon's reference to its
+		 * speaker used to be exported through the curly-quote filter while the
+		 * speaker's own record was exported raw, so any name with an
+		 * apostrophe or a dash in it failed to match and the sermon came in
+		 * with no speaker at all. Current exports spell both the same way, and
+		 * the slug recovers the ones already written the old way, since both
+		 * spellings make the same slug.
+		 */
 		$speaker_title_map = []; // speaker title → new post_id
+		$speaker_slug_map  = []; // speaker slug  → new post_id
 		foreach ( $data['speakers'] ?? [] as $sp ) {
 			$title = sanitize_text_field( $sp['title'] ?? '' );
 			$slug  = sanitize_title( $sp['slug'] ?? $title );
@@ -216,6 +262,8 @@ class JsonImporter {
 
 			if ( $existing_id && $duplicate === 'skip' ) {
 				$speaker_title_map[ $title ] = $existing_id;
+				$speaker_slug_map[ $slug ]   = $existing_id;
+				$speaker_title_map[ wptexturize( $title ) ] = $existing_id;
 				$result['speakers']['skipped']++;
 				continue;
 			}
@@ -239,6 +287,11 @@ class JsonImporter {
 			}
 
 			$speaker_title_map[ $title ] = $post_id;
+			$speaker_slug_map[ $slug ]   = $post_id;
+
+			// The curly-quote spelling as well, which is how the reference was
+			// written in every file exported before this was put right.
+			$speaker_title_map[ wptexturize( $title ) ] = $post_id;
 
 			// Meta
 			$meta_map = [
@@ -260,6 +313,7 @@ class JsonImporter {
 
 		// ── 3. Series ──────────────────────────────────────────────────────
 		$series_title_map = []; // series title → new post_id
+		$series_slug_map  = []; // series slug  → new post_id
 		foreach ( $data['series'] ?? [] as $s ) {
 			$title = sanitize_text_field( $s['title'] ?? '' );
 			$slug  = sanitize_title( $s['slug'] ?? $title );
@@ -269,6 +323,8 @@ class JsonImporter {
 
 			if ( $existing_id && $duplicate === 'skip' ) {
 				$series_title_map[ $title ] = $existing_id;
+				$series_slug_map[ $slug ]   = $existing_id;
+				$series_title_map[ wptexturize( $title ) ] = $existing_id;
 				$result['series']['skipped']++;
 				continue;
 			}
@@ -293,6 +349,8 @@ class JsonImporter {
 			}
 
 			$series_title_map[ $title ] = $post_id;
+			$series_slug_map[ $slug ]   = $post_id;
+			$series_title_map[ wptexturize( $title ) ] = $post_id;
 
 			foreach ( [
 				'_scsl_series_start_date' => sanitize_text_field( $s['start_date'] ?? '' ),
@@ -339,11 +397,12 @@ class JsonImporter {
 				$result['sermons']['created']++;
 			}
 
-			// Resolve speaker and series IDs from titles
+			// Resolve speaker and series IDs: the title as written, then the
+			// slug, which survives punctuation the title does not.
 			$speaker_title = sanitize_text_field( $sermon['speaker_title'] ?? '' );
 			$series_title  = sanitize_text_field( $sermon['series_title']  ?? '' );
-			$speaker_id    = $speaker_title ? ( $speaker_title_map[ $speaker_title ] ?? 0 ) : 0;
-			$series_id     = $series_title  ? ( $series_title_map[ $series_title ]  ?? 0 ) : 0;
+			$speaker_id    = self::linked_id( $speaker_title, (string) ( $sermon['speaker_slug'] ?? '' ), $speaker_title_map, $speaker_slug_map );
+			$series_id     = self::linked_id( $series_title,  (string) ( $sermon['series_slug']  ?? '' ), $series_title_map,  $series_slug_map  );
 
 			// Scalar meta
 			$meta = [
@@ -358,6 +417,9 @@ class JsonImporter {
 				'_scsl_focus_passage'        => sanitize_text_field( $sermon['focus_passage']   ?? '' ),
 				'_scsl_resources'            => wp_kses_post( $sermon['resources'] ?? '' ),
 				'_scsl_more_label'           => sanitize_text_field( $sermon['more_label'] ?? '' ),
+				// Written below only when the lookup found something, so a
+				// name this file does not carry leaves the link alone instead
+				// of clearing one the site already had.
 				'_scsl_speaker_id'           => $speaker_id,
 				'_scsl_series_id'            => $series_id,
 				'_scsl_podcast_audio_length' => sanitize_text_field( $sermon['podcast_audio_length'] ?? '' ),
@@ -366,7 +428,13 @@ class JsonImporter {
 				'_scsl_podcast_include_series'=> sanitize_text_field( $sermon['podcast_include_series'] ?? '' ),
 				'_scsl_podcast_exclude'      => sanitize_text_field( $sermon['podcast_exclude'] ?? '' ),
 			];
+			$keep_if_found = [ '_scsl_speaker_id', '_scsl_series_id' ];
+
 			foreach ( $meta as $key => $val ) {
+				if ( ! $val && in_array( $key, $keep_if_found, true ) ) {
+					continue;
+				}
+
 				update_post_meta( $post_id, $key, $val );
 			}
 
@@ -379,7 +447,7 @@ class JsonImporter {
 
 			// Imported passages need filing under their terms too, or the
 			// passage pages come out empty for every sermon brought in.
-			SermonMeta::sync_scripture( $post_id );
+			\SeedcastSermonLibrary\Scripture\SermonPassages::file( $post_id );
 
 			// Notes files (array of arrays)
 			$notes = [];
@@ -417,10 +485,16 @@ class JsonImporter {
 				wp_set_object_terms( $post_id, $topic_ids, 'scsl_topic', false );
 			}
 
-			// Scripture taxonomy
+			/*
+			 * Anything else the file has this sermon filed under, added to
+			 * what its passages already put it in rather than written over
+			 * them. Replacing threw away the filing done above, including the
+			 * chapters and books built from the focus passage, which is the
+			 * work that makes a passage page list the sermon at all.
+			 */
 			$scripture_terms = array_map( 'sanitize_text_field', (array) ( $sermon['scripture_terms'] ?? [] ) );
 			if ( $scripture_terms ) {
-				wp_set_object_terms( $post_id, \SeedcastSermonLibrary\Scripture\Terms::ensure_all( $scripture_terms ), 'scsl_scripture', false );
+				wp_set_object_terms( $post_id, \SeedcastSermonLibrary\Scripture\Terms::ensure_all( $scripture_terms ), 'scsl_scripture', true );
 			}
 
 			// Featured image
@@ -458,17 +532,20 @@ class JsonImporter {
 	 * @param string $url     Remote image URL.
 	 * @param int    $post_id Destination post ID.
 	 */
+	/**
+	 * Note the image this post should end up with.
+	 *
+	 * Written down rather than fetched here. Downloading a file from another
+	 * site and building every thumbnail size from it was the slowest thing the
+	 * import did, by a wide margin, and doing it once per sermon in the same
+	 * request is what stopped a large file finishing at all. They arrive over
+	 * the next few minutes instead, while the sermons are already readable.
+	 *
+	 * @param string $url     Where to fetch it from.
+	 * @param int    $post_id Post to set it on.
+	 * @return void
+	 */
 	private function maybe_sideload_image( string $url, int $post_id ): void {
-		if ( has_post_thumbnail( $post_id ) ) return;
-		if ( ! $url ) return;
-
-		require_once ABSPATH . 'wp-admin/includes/media.php';
-		require_once ABSPATH . 'wp-admin/includes/file.php';
-		require_once ABSPATH . 'wp-admin/includes/image.php';
-
-		$attachment_id = media_sideload_image( $url, $post_id, '', 'id' );
-		if ( ! is_wp_error( $attachment_id ) ) {
-			set_post_thumbnail( $post_id, $attachment_id );
-		}
+		PendingImages::queue( $post_id, $url );
 	}
 }

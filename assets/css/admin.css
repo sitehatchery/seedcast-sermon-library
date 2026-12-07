@@ -101,30 +101,6 @@
 .scsl-manifest-adds     { color: #8a6d1f; }
 
 /* ── Asset Status Badge ──────────────────── */
-.scsl-status-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-.scsl-status-table td {
-  padding: .35rem 0;
-  border-bottom: 1px solid #f0f0f1;
-}
-.scsl-status-table tr:last-child td { border-bottom: none; }
-
-.scsl-status-badge {
-  display: inline-block;
-  padding: .2rem .55rem;
-  border-radius: 3px;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .04em;
-}
-.scsl-status--pending  { background: #f0f0f1; color: #646970; }
-.scsl-status--ready    { background: #d1e7dd; color: #0a3622; }
-.scsl-status--published{ background: #cfe2ff; color: #084298; }
-.scsl-status--error    { background: #f8d7da; color: #58151c; }
 
 /* ── Asset Dots (list column) ────────────── */
 .scsl-asset-dots { display: flex; gap: 3px; }

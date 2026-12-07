@@ -48,7 +48,7 @@ class Summary extends PageSummary {
 	 * @return int[]
 	 */
 	protected static function sermon_ids( \WP_Term $term ): array {
-		return wp_list_pluck( ListLoader::cross_referenced( $term, -1 )->posts, 'ID' );
+		return ListLoader::cross_referenced_ids( $term );
 	}
 
 	/**

@@ -26,7 +26,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-use SeedcastSermonLibrary\Frontend\BulletinLibraryBridge;
+use SeedcastSermonLibrary\Frontend\SermonCard;
 use SeedcastSermonLibrary\Scripture\ScriptureParser;
 use SeedcastSermonLibrary\Scripture\Summary;
 use SeedcastSermonLibrary\Scripture\CardPassages;
@@ -50,8 +50,7 @@ $scsl_term = get_queried_object();
  */
 $scsl_per_page = ListLoader::per_page();
 
-$scsl_listed = ListLoader::cross_referenced( $scsl_term, -1, 0 )->posts;
-$scsl_listed = wp_list_pluck( $scsl_listed, 'ID' );
+$scsl_listed = ListLoader::cross_referenced_ids( $scsl_term );
 
 $scsl_total   = count( $scsl_listed );
 $scsl_visible = array_slice( $scsl_listed, 0, $scsl_per_page );
@@ -224,7 +223,7 @@ wp_enqueue_style( 'scsl-frontend' );
 			foreach ( $scsl_visible as $scsl_id ) {
 				// The service page's card, unchanged. Already escaped by the
 				// component that built it.
-				echo BulletinLibraryBridge::card( get_post( (int) $scsl_id ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+				echo SermonCard::render( get_post( (int) $scsl_id ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 			}
 			?>
 		</div>
@@ -366,7 +365,7 @@ wp_enqueue_style( 'scsl-frontend' );
 					$scsl_book_sermons->the_post();
 
 					// The service page's card, escaped by the component that built it.
-					echo BulletinLibraryBridge::card( get_post() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+					echo SermonCard::render( get_post() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 				endwhile;
 
 				wp_reset_postdata();

@@ -20,7 +20,6 @@ class AdminMenu {
 	public function init(): void {
 		add_action( 'admin_menu', [ $this, 'add_top_menu'  ] );
 		add_action( 'admin_menu', [ $this, 'add_help_menu' ], 999 ); // 999 = always last
-		add_filter( 'plugin_row_meta', [ $this, 'plugin_row_meta' ], 10, 2 );
 	}
 
 	/**
@@ -131,18 +130,4 @@ class AdminMenu {
 		<?php
 	}
 
-	/**
-	 * Add Documentation and Seedcast AI Engine links to the plugin row on the Plugins screen.
-	 *
-	 * @param string[] $links Existing plugin meta links.
-	 * @param string   $file  Plugin file path relative to plugins directory.
-	 * @return string[] Modified links array.
-	 */
-	public function plugin_row_meta( array $links, string $file ): array {
-		if ( strpos( $file, 'sermon-library.php' ) !== false ) {
-			$links[] = '<a href="https://seedcast.ai/docs/" target="_blank" rel="noopener">' . esc_html__( 'Documentation', 'seedcast-sermon-library' ) . '</a>';
-			$links[] = '<a href="https://seedcast.ai/sermon-library/" target="_blank" rel="noopener">' . esc_html__( 'Seedcast AI Engine', 'seedcast-sermon-library' ) . '</a>';
-		}
-		return $links;
-	}
 }

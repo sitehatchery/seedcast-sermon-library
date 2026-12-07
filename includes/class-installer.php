@@ -2,6 +2,9 @@
 namespace SeedcastSermonLibrary;
 
 use SeedcastSermonLibrary\CPT;
+use SeedcastSermonLibrary\Frontend;
+use SeedcastSermonLibrary\Import;
+use SeedcastSermonLibrary\Scripture;
 use SeedcastSermonLibrary\Taxonomies;
 
 if ( ! defined( 'ABSPATH' ) ) exit;
@@ -9,7 +12,6 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 class Installer {
 
 	public static function activate(): void {
-		self::create_tables();
 		self::set_defaults();
 
 		// The shared weekly completeness table. Created on demand rather than
@@ -37,28 +39,25 @@ class Installer {
 		delete_option( 'scsl_yoast_configured' );
 		delete_option( 'scsl_rankmath_configured' );
 		delete_option( 'scsl_aioseo_configured' );
-	}
 
-	private static function create_tables(): void {
-		global $wpdb;
-		$charset = $wpdb->get_charset_collate();
-
-		$sql = "CREATE TABLE IF NOT EXISTS {$wpdb->prefix}scsl_asset_status (
-			id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-			sermon_id   BIGINT UNSIGNED NOT NULL,
-			asset_key   VARCHAR(64)     NOT NULL,
-			status      VARCHAR(32)     NOT NULL DEFAULT 'pending',
-			generated_at DATETIME       NULL,
-			published_at DATETIME       NULL,
-			PRIMARY KEY (id),
-			UNIQUE KEY sermon_asset (sermon_id, asset_key),
-			KEY sermon_id (sermon_id)
-		) $charset;";
-
-		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-		dbDelta( $sql );
-
-		update_option( 'scsl_db_version', SCSL_VERSION );
+		/*
+		 * Nothing left in the schedule.
+		 *
+		 * These are one-time repairs and backfills, queued by the plugin and
+		 * answered by the plugin. Left behind, WordPress keeps calling for a
+		 * hook with nothing listening, which costs a little on every request
+		 * and, worse, fires the moment the plugin is switched back on, before
+		 * it has worked out whether the work is still needed.
+		 */
+		foreach ( [
+			Scripture\Terms::MERGE_EVENT,
+			CPT\Sermon::SLUG_EVENT,
+			CPT\Sermon::SORTED_BY_EVENT,
+			Frontend\PodcastFeed::MEASURE_EVENT,
+			Import\PendingImages::EVENT,
+		] as $event ) {
+			wp_clear_scheduled_hook( $event );
+		}
 	}
 
 	/**

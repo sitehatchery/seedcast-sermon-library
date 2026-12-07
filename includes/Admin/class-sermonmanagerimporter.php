@@ -17,6 +17,7 @@
 namespace SeedcastSermonLibrary\Admin;
 
 use SeedcastSermonLibrary\Scripture\ScriptureParser;
+use SeedcastSermonLibrary\Scripture\SermonPassages;
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
@@ -575,9 +576,12 @@ class SermonManagerImporter {
 
 		// Free text passage into the structured field. Anything that will not
 		// parse is stored verbatim and reported, rather than guessed at.
+		//
+		// Stored and filed in one call, so the sermon's own page and the
+		// passage's page cannot end up telling different stories.
 		$passage = trim( (string) get_post_meta( $source_id, 'bible_passage', true ) );
 		if ( '' !== $passage ) {
-			update_post_meta( $sermon_id, '_scsl_focus_passage', $passage );
+			\SeedcastSermonLibrary\Scripture\SermonPassages::set( $sermon_id, $passage );
 		}
 
 		$this->copy_attachments( $source_id, $sermon_id );
@@ -732,7 +736,7 @@ class SermonManagerImporter {
 		 * sync_scripture() files the passage and builds the chapter and book
 		 * above it, the same way the sermon screen does.
 		 */
-		SermonMeta::sync_scripture( $sermon_id );
+		SermonPassages::file( $sermon_id );
 
 		$books = get_the_terms( $source_id, 'wpfc_bible_book' );
 		if ( $books && ! is_wp_error( $books ) ) {

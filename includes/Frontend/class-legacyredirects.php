@@ -116,19 +116,6 @@ class LegacyRedirects {
 			return;
 		}
 
-		/*
-		 * Nothing to send anybody to.
-		 *
-		 * These guesses end at a passage page, and a church that publishes
-		 * none has none to land on: the guess would resolve to the taxonomy's
-		 * own query address, which answers as gone, so an old address would
-		 * be redirected once and then refused. Refused straight away is the
-		 * same answer with one step.
-		 */
-		if ( ! scsl_passage_pages_on() ) {
-			return;
-		}
-
 		$method = self::HANDLERS[ $first ];
 		$target = self::$method( sanitize_title( urldecode( $slug ) ) );
 
@@ -292,6 +279,25 @@ class LegacyRedirects {
 	 */
 	private static function passage_for( string $slug ): string {
 		global $wpdb;
+
+		/*
+		 * Nothing to send anybody to.
+		 *
+		 * These guesses end at a passage page, and a church that publishes
+		 * none has none to land on: the guess would resolve to the taxonomy's
+		 * own query address, which answers as gone, so an old address would
+		 * be redirected once and then refused. Refused straight away is the
+		 * same answer with one step.
+		 *
+		 * Asked here rather than before the handlers, where it also turned off
+		 * the sermon and topic rescues. Those land on a sermon and a topic
+		 * page, which exist either way, so unticking passage pages used to
+		 * cost a church the redirects from its old plugin's addresses: the
+		 * dead links it cares about most.
+		 */
+		if ( ! scsl_passage_pages_on() ) {
+			return '';
+		}
 
 		// A duplicate merged away. Checked first: its slug can collapse to a
 		// different passage below, as deuteronomy-6-2-3 would to 6:23.

@@ -75,6 +75,48 @@ class ServiceBulletin {
 	}
 
 	/**
+	 * Whether this user may start a service page at all.
+	 *
+	 * Bulletin Library's own permission, which is not the sermon's. Being
+	 * allowed to write a sermon says nothing about the service pages, and the
+	 * only test here used to be edit_post on the sermon: an author with no
+	 * standing over bulletins made one anyway, and where the setting says to
+	 * publish them, made it live.
+	 *
+	 * @return bool
+	 */
+	private static function may_start(): bool {
+		return self::allowed( 'create_posts' );
+	}
+
+	/**
+	 * Whether this user may put a service page live.
+	 *
+	 * @return bool
+	 */
+	private static function may_publish(): bool {
+		return self::allowed( 'publish_posts' );
+	}
+
+	/**
+	 * Ask Bulletin Library's post type about one of its own capabilities.
+	 *
+	 * @param string $which Capability name on the post type, e.g. create_posts.
+	 * @return bool
+	 */
+	private static function allowed( string $which ): bool {
+		$type = get_post_type_object( self::SERVICE );
+
+		if ( ! $type instanceof \WP_Post_Type ) {
+			return false;
+		}
+
+		$cap = isset( $type->cap->$which ) ? (string) $type->cap->$which : '';
+
+		return '' !== $cap && current_user_can( $cap );
+	}
+
+	/**
 	 * The box, on a sermon nobody has saved yet.
 	 *
 	 * @param \WP_Post $post Sermon being added.
@@ -82,6 +124,11 @@ class ServiceBulletin {
 	 */
 	public function add_box( $post ): void {
 		if ( ! self::available() || ! ( $post instanceof \WP_Post ) ) {
+			return;
+		}
+
+		// Not a question to put to somebody who could not act on the answer.
+		if ( ! self::may_start() ) {
 			return;
 		}
 
@@ -186,6 +233,16 @@ class ServiceBulletin {
 			return;
 		}
 
+		/*
+		 * Left standing rather than cancelled, so an author who asked for a
+		 * bulletin and may not start one still gets it when whoever reviews
+		 * the sermon saves it. The answer was theirs to give; acting on it is
+		 * not theirs to do.
+		 */
+		if ( ! self::may_start() ) {
+			return;
+		}
+
 		// Asked and answered, whatever happens next. A bulletin that could not
 		// be started is not a question to put again on every save.
 		delete_post_meta( $post_id, self::META_WANTED );
@@ -212,7 +269,9 @@ class ServiceBulletin {
 			return [ 'state' => 'exists', 'id' => $existing, 'date' => $date ];
 		}
 
-		$publish = '1' === (string) get_option( 'scsl_bulletin_publish', '0' );
+		// The setting says live; this user may not be the one who can do that.
+		// Started as a draft in that case, for somebody who can to publish.
+		$publish = '1' === (string) get_option( 'scsl_bulletin_publish', '0' ) && self::may_publish();
 
 		$service_id = wp_insert_post( [
 			'post_type'    => self::SERVICE,

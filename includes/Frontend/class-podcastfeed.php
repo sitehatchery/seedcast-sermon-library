@@ -16,10 +16,248 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 class PodcastFeed {
 
+	/**
+	 * Size of the audio file in bytes, as measured from the file itself.
+	 *
+	 * Not the same as _scsl_podcast_audio_size, which is the figure somebody
+	 * typed on the sermon screen and still wins over this one.
+	 */
+	public const BYTES_KEY = '_scsl_audio_bytes';
+
+	/**
+	 * The address BYTES_KEY was measured from.
+	 *
+	 * Kept so a sermon whose audio is replaced is measured again rather than
+	 * carrying the old file's size into the feed.
+	 */
+	public const BYTES_SRC = '_scsl_audio_bytes_src';
+
+	/**
+	 * Cron hook that measures audio files the feed has no size for.
+	 */
+	public const MEASURE_EVENT = 'scsl_measure_audio';
+
+	/**
+	 * How many files one run of the measuring is allowed to fetch.
+	 */
+	private const BATCH = 20;
+
 	public function init(): void {
 		add_action( 'init',             [ $this, 'add_feed'    ] );
 		add_action( 'wp_head',          [ $this, 'add_link_tag'] );
 		add_filter( 'query_vars',       [ $this, 'query_vars'  ] );
+
+		// Every writer, not just the sermon screen: the importers and the AI
+		// generator set the audio address without going near that form.
+		add_action( 'save_post_scsl_sermon', [ $this, 'audio_changed' ], 99, 1 );
+	}
+
+	/**
+	 * Notice that a sermon's audio address is not the one that was measured.
+	 *
+	 * Measuring means fetching the file's headers, so it is not done here:
+	 * this clears the stale figure and queues the work.
+	 *
+	 * @param int $post_id
+	 * @return void
+	 */
+	public function audio_changed( $post_id ): void {
+		$post_id = (int) $post_id;
+		$url     = trim( (string) get_post_meta( $post_id, '_scsl_audio_url', true ) );
+
+		if ( $url === (string) get_post_meta( $post_id, self::BYTES_SRC, true ) ) {
+			return;
+		}
+
+		delete_post_meta( $post_id, self::BYTES_KEY );
+		delete_post_meta( $post_id, self::BYTES_SRC );
+
+		if ( '' === $url ) {
+			return;
+		}
+
+		self::queue_measuring();
+	}
+
+	/**
+	 * Ask for the audio sizes the feed is missing to be measured.
+	 *
+	 * One event however many sermons are waiting, because the handler works
+	 * in batches and queues itself again while there is more to do. An import
+	 * of a thousand sermons therefore costs one event, not a thousand.
+	 *
+	 * @return void
+	 */
+	public static function queue_measuring(): void {
+		if ( wp_next_scheduled( self::MEASURE_EVENT ) ) {
+			return;
+		}
+
+		wp_schedule_single_event( time() + 60, self::MEASURE_EVENT );
+	}
+
+	/**
+	 * Cron handler for MEASURE_EVENT.
+	 *
+	 * The feed used to read each file's size as it wrote the enclosure, which
+	 * meant one HTTP request per episode on every request for the feed, none
+	 * of them cached or given a timeout. Fifty sockets for anybody who asked,
+	 * as often as they asked, and the length that came back was reported in
+	 * the feed, so an address pointed at the host itself answered with
+	 * something about the network the site runs on. Measured here instead,
+	 * once, where nobody is waiting on it.
+	 *
+	 * @return int Number of sermons measured.
+	 */
+	public static function run_scheduled_measuring(): int {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Selects posts by the absence of a meta key, which WP_Query cannot express without the same join, and the result is acted on once rather than cached.
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT p.ID
+				   FROM {$wpdb->posts} p
+				   INNER JOIN {$wpdb->postmeta} audio
+					 ON audio.post_id = p.ID AND audio.meta_key = %s AND audio.meta_value != ''
+				   LEFT JOIN {$wpdb->postmeta} bytes
+					 ON bytes.post_id = p.ID AND bytes.meta_key = %s
+				  WHERE p.post_type = 'scsl_sermon'
+					AND p.post_status = 'publish'
+					AND bytes.post_id IS NULL
+				  LIMIT %d",
+				'_scsl_audio_url',
+				self::BYTES_KEY,
+				self::BATCH
+			)
+		);
+
+		$ids  = array_map( 'intval', (array) $ids );
+		$full = count( $ids ) >= self::BATCH;
+
+		/*
+		 * A file that could not be reached is recorded as nothing rather than
+		 * left unmeasured, so one unreachable address cannot hold up the rest
+		 * of the library. Those are tried again below, a few at a time, since
+		 * a file is far more often temporarily away than gone.
+		 */
+		if ( ! $full ) {
+			$ids = array_merge( $ids, self::unmeasured( self::BATCH - count( $ids ) ) );
+		}
+
+		$measured = 0;
+
+		foreach ( $ids as $id ) {
+			$url = trim( (string) get_post_meta( $id, '_scsl_audio_url', true ) );
+
+			if ( '' === $url ) {
+				continue;
+			}
+
+			$bytes = self::measure( $url );
+
+			// Deleted and written rather than updated, so a row that is still
+			// nothing goes to the back of the queue for the next retry.
+			delete_post_meta( $id, self::BYTES_KEY );
+			add_post_meta( $id, self::BYTES_KEY, $bytes, true );
+			update_post_meta( $id, self::BYTES_SRC, $url );
+
+			$measured++;
+		}
+
+		if ( $full ) {
+			wp_schedule_single_event( time() + 60, self::MEASURE_EVENT );
+		}
+
+		return $measured;
+	}
+
+	/**
+	 * Sermons whose audio came back as nothing, longest-waiting first.
+	 *
+	 * @param int $limit
+	 * @return int[]
+	 */
+	private static function unmeasured( int $limit ): array {
+		global $wpdb;
+
+		if ( $limit < 1 ) {
+			return [];
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Selects by the value and age of a meta row, which WP_Query cannot order by, and the result is acted on once rather than cached.
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT bytes.post_id
+				   FROM {$wpdb->postmeta} bytes
+				  WHERE bytes.meta_key = %s
+					AND bytes.meta_value IN ( '0', '' )
+				  ORDER BY bytes.meta_id ASC
+				  LIMIT %d",
+				self::BYTES_KEY,
+				$limit
+			)
+		);
+
+		return array_map( 'intval', (array) $ids );
+	}
+
+	/**
+	 * Read the size of an audio file from its own headers.
+	 *
+	 * @param string $url
+	 * @return int Bytes, or 0 when the file cannot be reached or says nothing.
+	 */
+	private static function measure( string $url ): int {
+		if ( ! self::reachable( $url ) ) {
+			return 0;
+		}
+
+		$response = wp_remote_head( $url, [
+			'timeout'     => 5,
+			'redirection' => 2,
+		] );
+
+		if ( is_wp_error( $response ) ) {
+			return 0;
+		}
+
+		return absint( wp_remote_retrieve_header( $response, 'content-length' ) );
+	}
+
+	/**
+	 * Whether an address is one worth asking the network about.
+	 *
+	 * An audio address is typed in by whoever edits the sermon, which on a
+	 * church site can be anybody trusted to write one. It should name a file
+	 * on the internet, so anything naming the machine the site runs on, or
+	 * something else inside its network, is turned away rather than fetched.
+	 *
+	 * @param string $url
+	 * @return bool
+	 */
+	private static function reachable( string $url ): bool {
+		if ( '' === $url || ! wp_http_validate_url( $url ) ) {
+			return false;
+		}
+
+		$host = strtolower( trim( (string) wp_parse_url( $url, PHP_URL_HOST ), '.[]' ) );
+
+		if ( '' === $host || 'localhost' === $host || '::1' === $host ) {
+			return false;
+		}
+
+		$ip = filter_var( $host, FILTER_VALIDATE_IP ) ? $host : gethostbyname( $host );
+
+		/*
+		 * wp_http_validate_url() turns away loopback, 10/8, 172.16/12 and
+		 * 192.168/16 already. These it allows: the address a cloud host
+		 * answers its own instance credentials on, and the carrier range.
+		 */
+		if ( preg_match( '#^(169\.254\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)#', (string) $ip ) ) {
+			return false;
+		}
+
+		return true;
 	}
 
 	public function query_vars( array $vars ): array {
@@ -220,17 +458,16 @@ class PodcastFeed {
 				);
 				if ( $is_streaming ) continue;
 
-				// File size: manual override first, then HTTP header lookup
-				$file_size = $pd_audio_size ? absint( $pd_audio_size ) : 0;
-				if ( ! $file_size ) {
-					$head_response = wp_remote_head( $audio_url );
-					if ( ! is_wp_error( $head_response ) ) {
-						$content_length = wp_remote_retrieve_header( $head_response, 'content-length' );
-						if ( $content_length ) {
-							$file_size = absint( $content_length );
-						}
-					}
-				}
+				/*
+				 * The figure typed on the sermon screen first, then the one
+				 * measured from the file out of band. Nothing is fetched
+				 * here: this runs once per episode for everybody who asks
+				 * for the feed, and it used to make an HTTP request each
+				 * time around.
+				 */
+				$file_size = $pd_audio_size
+					? absint( $pd_audio_size )
+					: absint( get_post_meta( $post_id, self::BYTES_KEY, true ) );
 
 				$pub_date     = $rec_date ? gmdate( 'D, d M Y H:i:s +0000', strtotime( $rec_date ) ) : get_the_date( 'D, d M Y H:i:s +0000' );
 				$speaker_name = $speaker_id_ ? get_the_title( $speaker_id_ ) : $site_name;

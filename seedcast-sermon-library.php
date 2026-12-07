@@ -3,7 +3,7 @@
  * Plugin Name: Seedcast Sermon Library
  * Plugin URI:  https://seedcast.ai/sermon-library
  * Description: A complete sermon series and content management system for churches. Manage sermons, series, speakers, transcripts, Bible studies, and more.
- * Version:     2.80.2
+ * Version:     2.80.3
  * Author:      Seedcast
  * Author URI:  https://seedcast.ai
  * License:     GPL-2.0-or-later
@@ -20,7 +20,7 @@ namespace SeedcastSermonLibrary;
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-define( 'SCSL_VERSION',          '2.80.2' );
+define( 'SCSL_VERSION',          '2.80.3' );
 define( 'SCSL_PLUGIN_FILE',      __FILE__ );
 define( 'SCSL_PLUGIN_DIR',       plugin_dir_path( __FILE__ ) );
 define( 'SCSL_PLUGIN_URL',       plugin_dir_url( __FILE__ ) );
@@ -70,15 +70,28 @@ final class SermonLibrary {
 		add_action( 'init',            [ $this, 'maybe_migrate'             ], 1 );
 		add_action( Scripture\Terms::MERGE_EVENT, [ Scripture\Terms::class, 'run_scheduled_merge' ] );
 		add_action( CPT\Sermon::SLUG_EVENT, [ CPT\Sermon::class, 'run_scheduled_slug_repair' ] );
+		add_action( CPT\Sermon::SORTED_BY_EVENT, [ CPT\Sermon::class, 'run_scheduled_sorted_backfill' ] );
+		add_action( Frontend\PodcastFeed::MEASURE_EVENT, [ Frontend\PodcastFeed::class, 'run_scheduled_measuring' ] );
+		add_action( Import\PendingImages::EVENT, [ Import\PendingImages::class, 'run' ] );
 		add_action( 'init',            [ $this, 'register_post_types'       ] );
 		add_action( 'init',            [ $this, 'register_taxonomies'        ] );
 		add_action( 'init',            [ $this, 'maybe_flush_rewrite_rules'  ], 99 );
 
-		// Passage pages appearing or disappearing is a change to the
-		// addresses this site answers, so the rules are rebuilt once after it.
-		add_action( 'update_option_scsl_passage_pages', static function () {
-			update_option( 'scsl_flush_rewrite_rules', '1' );
-		} );
+		/*
+		 * Every setting that changes an address this site answers.
+		 *
+		 * The three slugs are read at register_post_type, so changing one in
+		 * Settings made get_permalink() emit the new address while the stored
+		 * rules still answered the old: every sermon, series and speaker link
+		 * on the site, in the sitemap and in the breadcrumbs led to a 404 until
+		 * somebody happened to open Settings > Permalinks. The flag is read on
+		 * the next load and the rules are rebuilt once.
+		 */
+		foreach ( [ 'scsl_passage_pages', 'scsl_sermon_slug', 'scsl_series_slug', 'scsl_speaker_slug' ] as $address_option ) {
+			add_action( 'update_option_' . $address_option, static function () {
+				update_option( 'scsl_flush_rewrite_rules', '1' );
+			} );
+		}
 		add_action( 'admin_enqueue_scripts',             [ $this, 'admin_assets'     ] );
 		add_action( 'wp_enqueue_scripts',                [ $this, 'frontend_assets'  ] );
 		// Elementor editor/preview iframes need styles enqueued separately
@@ -196,6 +209,11 @@ final class SermonLibrary {
 		Installer::migrate_theme_option();
 		Scripture\Terms::merge_duplicates_once();
 		CPT\Sermon::repair_placeholder_slugs_once();
+		CPT\Sermon::backfill_sorted_meta_once();
+
+		// The feed used to read every file's size as it rendered. Nothing has
+		// been measured yet on a library upgrading into that change.
+		Frontend\PodcastFeed::queue_measuring();
 
 		// A release can add addresses (the /scripture/ and /topic/ index
 		// pages did), and an upload over the old files never reactivates.

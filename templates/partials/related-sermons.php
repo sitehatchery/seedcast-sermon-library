@@ -53,6 +53,12 @@ $scsl_all_in_series = get_posts( [
     'fields'      => 'ids',
     'meta_query'  => [ [ 'key' => '_scsl_series_id', 'value' => $series_id ] ], // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
 ] );
+// Primed in one query: this partial runs on every sermon page in the series,
+// and without it the loop below costs a query per sermon in it.
+if ( $scsl_all_in_series ) {
+    update_postmeta_cache( $scsl_all_in_series );
+}
+
 $scsl_speaker_ids = [];
 foreach ( $scsl_all_in_series as $scsl_sid ) {
     $scsl_spk = get_post_meta( $scsl_sid, '_scsl_speaker_id', true );
