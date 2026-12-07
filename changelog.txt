@@ -2,6 +2,16 @@
 
 Complete historical changelog moved out of readme.txt to keep the WordPress.org readme concise.
 
+= 2.80.2 =
+
+**Addresses, and the pages that were hiding themselves**
+
+* Sermons started from Add New are published at a readable address again. The Add New screen creates a draft that WordPress titles "Auto Draft", which is its word for a post with no name yet, and the address was being written from that placeholder before any real title existed to write it from. Nothing looked at the address again once the title arrived, so seven sermons went out at /sermon/auto-draft-2/ through /sermon/auto-draft-7/, titles showing correctly on the page, including the current Advent message. The address is now left alone until there is a real title, and written from that title at the save that first makes the sermon public, so chapter and verse stay apart the way they do everywhere else. Any sermon already published at a placeholder address is given a proper one on upgrade, and WordPress keeps the old address answering with a redirect so a link already shared still arrives.
+* An address typed by hand is never overwritten, whether it was typed in the editor or handed in by whatever created the sermon. An address already public is never rewritten by a later change of title either.
+* A topic that gathers its sermons through topics nested under it is no longer treated as empty. The topic taxonomy allows nesting, and WordPress keeps a term's count as the sermons filed against it directly, so a parent holding four sermons through its children read as nothing at all and asked search engines to pass over a page with four sermons on it. Both the robots rule and the sitemap now count everything beneath a topic, which is what the Scripture side had to learn one release earlier.
+* /messages/, the front page of the sermon plugin this library replaced, goes to your sermons page. A server rule already sent /messages/<sermon> on to the sermon itself, but the bare address matched no rule and answered as gone, which is the one address most likely to be sitting in a bookmark or an old bulletin.
+* Rewriting the passages on a sermon counts as a change worth keeping in revision history. Any field holding a list was compared as the bare word "Array", so every list looked identical to every other and the change was recorded nowhere. The same comparison warned about itself twice on every single sermon save.
+
 = 2.80.1 =
 
 **A security fix, and your passage pages back in the index**

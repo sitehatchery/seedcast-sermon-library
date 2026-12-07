@@ -3,7 +3,7 @@
  * Plugin Name: Seedcast Sermon Library
  * Plugin URI:  https://seedcast.ai/sermon-library
  * Description: A complete sermon series and content management system for churches. Manage sermons, series, speakers, transcripts, Bible studies, and more.
- * Version:     2.80.1
+ * Version:     2.80.2
  * Author:      Seedcast
  * Author URI:  https://seedcast.ai
  * License:     GPL-2.0-or-later
@@ -20,7 +20,7 @@ namespace SeedcastSermonLibrary;
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-define( 'SCSL_VERSION',          '2.80.1' );
+define( 'SCSL_VERSION',          '2.80.2' );
 define( 'SCSL_PLUGIN_FILE',      __FILE__ );
 define( 'SCSL_PLUGIN_DIR',       plugin_dir_path( __FILE__ ) );
 define( 'SCSL_PLUGIN_URL',       plugin_dir_url( __FILE__ ) );
@@ -69,6 +69,7 @@ final class SermonLibrary {
 	private function init_hooks(): void {
 		add_action( 'init',            [ $this, 'maybe_migrate'             ], 1 );
 		add_action( Scripture\Terms::MERGE_EVENT, [ Scripture\Terms::class, 'run_scheduled_merge' ] );
+		add_action( CPT\Sermon::SLUG_EVENT, [ CPT\Sermon::class, 'run_scheduled_slug_repair' ] );
 		add_action( 'init',            [ $this, 'register_post_types'       ] );
 		add_action( 'init',            [ $this, 'register_taxonomies'        ] );
 		add_action( 'init',            [ $this, 'maybe_flush_rewrite_rules'  ], 99 );
@@ -194,6 +195,7 @@ final class SermonLibrary {
 
 		Installer::migrate_theme_option();
 		Scripture\Terms::merge_duplicates_once();
+		CPT\Sermon::repair_placeholder_slugs_once();
 
 		// A release can add addresses (the /scripture/ and /topic/ index
 		// pages did), and an upload over the old files never reactivates.

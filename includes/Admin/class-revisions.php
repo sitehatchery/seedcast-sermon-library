@@ -136,6 +136,26 @@ class Revisions {
 	}
 
 	/**
+	 * A meta value in a form two of them can be told apart by.
+	 *
+	 * Several of these fields hold arrays, the passage list among them, and
+	 * casting an array to a string gives "Array". So every array compared
+	 * equal to every other: rewriting the passages on a sermon counted as no
+	 * change and was never given a revision to come back to. The cast also
+	 * warned about itself twice on every single sermon save.
+	 *
+	 * @param mixed $value Whatever the meta holds.
+	 * @return string
+	 */
+	private static function comparable( $value ): string {
+		if ( null === $value || is_scalar( $value ) ) {
+			return (string) $value;
+		}
+
+		return (string) wp_json_encode( $value );
+	}
+
+	/**
 	 * Make a change to any of these fields worth a revision.
 	 *
 	 * A sermon has no main editor, so its post_content never changes and
@@ -162,8 +182,8 @@ class Revisions {
 		if ( ! get_metadata( 'post', $last->ID, self::MARKER, true ) ) return true;
 
 		foreach ( array_keys( self::fields() ) as $key ) {
-			$now    = (string) get_post_meta( $post->ID, $key, true );
-			$before = (string) get_metadata( 'post', $last->ID, $key, true );
+			$now    = self::comparable( get_post_meta( $post->ID, $key, true ) );
+			$before = self::comparable( get_metadata( 'post', $last->ID, $key, true ) );
 
 			if ( $now !== $before ) return true;
 		}

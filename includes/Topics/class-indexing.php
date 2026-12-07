@@ -17,7 +17,8 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  *
  * The same reasoning as scripture pages, which have their own version of this
  * because what makes one of those thin is the book behind it rather than the
- * count on the term.
+ * topic's own sermons. Both now count what is actually beneath a term rather
+ * than reading the count WordPress stores, which holds direct assignments only.
  *
  * @package SeedcastSermonLibrary
  */
@@ -39,6 +40,88 @@ class Indexing {
 	 * @var array<int, bool>
 	 */
 	private static $thin = [];
+
+	/**
+	 * Sermons per topic, counting any topic nested under it.
+	 *
+	 * @var array<int, int>|null
+	 */
+	private static $counts = null;
+
+	/**
+	 * Published sermons each topic holds, its descendants included.
+	 *
+	 * scsl_topic is registered hierarchical, and WordPress keeps a term's count
+	 * as its own direct assignments only. Nest one topic under another and the
+	 * parent reads whatever was filed against the parent itself, which can be
+	 * nothing at all, so a parent gathering four sermons through its children
+	 * would call itself thin and noindex a page with four cards on it. Today
+	 * every topic is flat and the two numbers agree, which is exactly why this
+	 * is worth settling now rather than after somebody nests one.
+	 *
+	 * Counted per request and not cached between them. The query is one pass
+	 * over a couple of dozen topics, and a stored answer would hold a topic out
+	 * of the sitemap after it had earned its place.
+	 *
+	 * @return array<int, int> Topic term ID to sermon count.
+	 */
+	private static function counts(): array {
+		if ( null !== self::$counts ) {
+			return self::$counts;
+		}
+
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One pass to roll descendants up; no API totals a term's children, and the result is held for the request above.
+		$rows = $wpdb->get_results(
+			"SELECT tt.term_id, tt.parent, p.ID AS sermon
+			   FROM {$wpdb->term_taxonomy} tt
+			   LEFT JOIN {$wpdb->term_relationships} tr
+				 ON tr.term_taxonomy_id = tt.term_taxonomy_id
+			   LEFT JOIN {$wpdb->posts} p
+				 ON p.ID = tr.object_id
+				AND p.post_type = 'scsl_sermon'
+				AND p.post_status = 'publish'
+			  WHERE tt.taxonomy = 'scsl_topic'",
+			ARRAY_A
+		);
+
+		$parent = [];
+		$own    = [];
+
+		foreach ( (array) $rows as $row ) {
+			$id            = (int) $row['term_id'];
+			$parent[ $id ] = (int) $row['parent'];
+
+			if ( ! isset( $own[ $id ] ) ) {
+				$own[ $id ] = [];
+			}
+
+			if ( ! empty( $row['sermon'] ) ) {
+				$own[ $id ][ (int) $row['sermon'] ] = true;
+			}
+		}
+
+		$totals = $own;
+
+		// Each topic's sermons counted again against everything above it. Keyed
+		// by sermon id, so a sermon filed under a topic and its parent counts
+		// once. The guard is for a parent chain that somehow loops.
+		foreach ( $own as $id => $sermons ) {
+			$seen = [];
+			$up   = $parent[ $id ] ?? 0;
+
+			while ( $up && ! isset( $seen[ $up ] ) ) {
+				$seen[ $up ]    = true;
+				$totals[ $up ]  = ( $totals[ $up ] ?? [] ) + $sermons;
+				$up             = $parent[ $up ] ?? 0;
+			}
+		}
+
+		self::$counts = array_map( 'count', $totals );
+
+		return self::$counts;
+	}
 
 	/**
 	 * @return void
@@ -115,31 +198,22 @@ class Indexing {
 	/**
 	 * Keep the same pages out of Yoast's sitemap.
 	 *
-	 * Answered from the term counts WordPress already maintains, so this is one
-	 * query rather than a walk of every topic.
+	 * The same rolled-up totals the robots filter judges by, so a page is never
+	 * noindexed and listed or indexed and withheld.
 	 *
 	 * @param array $excluded Term ids already excluded.
 	 * @return array
 	 */
 	public static function exclude_from_sitemap( $excluded ) {
-		global $wpdb;
-
 		$excluded = (array) $excluded;
 
 		/** This filter is documented in includes/Topics/class-indexing.php */
 		$min = (int) apply_filters( 'scsl_min_topic_sermons_for_index', self::MIN_SERMONS, null );
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One indexed query against term counts, in place of asking every term in turn; no API answers "every term under this count". Caching it would hold a topic out of the sitemap after it had earned its place, for a query a sitemap build runs once.
-		$ids = $wpdb->get_col( $wpdb->prepare(
-			"SELECT tt.term_id
-			   FROM {$wpdb->term_taxonomy} tt
-			  WHERE tt.taxonomy = 'scsl_topic'
-				AND tt.count < %d",
-			$min
-		) );
-
-		foreach ( (array) $ids as $id ) {
-			$excluded[] = (int) $id;
+		foreach ( self::counts() as $id => $count ) {
+			if ( $count < $min ) {
+				$excluded[] = (int) $id;
+			}
 		}
 
 		return $excluded;
@@ -166,6 +240,9 @@ class Indexing {
 		 */
 		$min = (int) apply_filters( 'scsl_min_topic_sermons_for_index', self::MIN_SERMONS, $term );
 
-		return self::$thin[ $id ] = ( (int) $term->count < $min );
+		// The rolled-up total, not the stored one. See counts().
+		$count = self::counts()[ $id ] ?? 0;
+
+		return self::$thin[ $id ] = ( $count < $min );
 	}
 }

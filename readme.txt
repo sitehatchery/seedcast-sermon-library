@@ -3,7 +3,7 @@ Contributors: seedcast
 Tags: sermons, church, preaching, bible, audio
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 2.80.1
+Stable tag: 2.80.2
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -241,6 +241,13 @@ No. Sermons, series and speakers remain in the database.
 
 == Changelog ==
 
+= 2.80.2 =
+
+* Sermons started from Add New are published at a readable address again. The Add New screen creates a draft that WordPress titles "Auto Draft", and the address was being written from that placeholder before there was a real title to write it from. Seven sermons went out at /sermon/auto-draft-2/ through /sermon/auto-draft-7/ with the right titles showing on the page. The address is now left for the real title, and any sermon already published at a placeholder one is given a proper address on upgrade, with the old address redirecting so nothing that was shared breaks.
+* A topic gathering its sermons through topics nested under it is no longer treated as empty. Topics can be nested, and WordPress counts only what is filed against a topic directly, so a parent holding four sermons through its children read as none and asked search engines to ignore a page with four sermons on it. Both the robots rule and the sitemap now count everything beneath a topic.
+* /messages/, the front page of the sermon plugin this library replaced, goes to your sermons page instead of answering as gone.
+* Rewriting a sermon's passages counts as a change worth keeping in revision history. Any field holding a list was compared as the word "Array", so every list looked identical to every other and the change was never recorded. This also quietly warned twice on every sermon save.
+
 = 2.80.1 =
 
 * Security: a Seedcast content zip could name a file outside itself in its manifest, and the importer read that file and put its contents into a field on the sermon. Anybody able to edit a sermon could use it, including a contributor working on a draft of their own, which made the server's own files readable, wp-config.php among them. The importer now refuses any path that leaves the zip. Please update.
@@ -292,6 +299,10 @@ No. Sermons, series and speakers remain in the database.
 Complete historical changelog: see `changelog.txt`.
 
 == Upgrade Notice ==
+
+= 2.80.2 =
+
+Fixes sermons published at /sermon/auto-draft-N/ and gives them proper addresses, with the old ones redirecting.
 
 = 2.80.1 =
 

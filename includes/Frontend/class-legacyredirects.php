@@ -57,6 +57,18 @@ class LegacyRedirects {
 	private const NO_FEED = [ 'scripture', 'topic' ];
 
 	/**
+	 * Legacy archive addresses, which carry no slug to work from.
+	 *
+	 * /messages/ was the front page of the sermon plugin this library replaced.
+	 * A server rule sends /messages/<slug> on to /sermon/<slug>, but the bare
+	 * address matches no rule and answered as gone, so the one address most
+	 * likely to sit in a bookmark or an old bulletin led nowhere.
+	 *
+	 * @var string[]
+	 */
+	private const ARCHIVES = [ 'messages' ];
+
+	/**
 	 * @return void
 	 */
 	public static function init(): void {
@@ -70,19 +82,6 @@ class LegacyRedirects {
 	 * @return void
 	 */
 	public static function maybe_redirect(): void {
-		/*
-		 * Nothing to send anybody to.
-		 *
-		 * These guesses end at a passage page, and a church that publishes
-		 * none has none to land on: the guess would resolve to the taxonomy's
-		 * own query address, which answers as gone, so an old address would
-		 * be redirected once and then refused. Refused straight away is the
-		 * same answer with one step.
-		 */
-		if ( ! scsl_passage_pages_on() ) {
-			return;
-		}
-
 		$is_dead_feed = is_feed() && self::feed_should_go_to_page();
 
 		if ( ! is_404() && ! $is_dead_feed ) {
@@ -100,7 +99,33 @@ class LegacyRedirects {
 		$first = strtolower( $parts[0] );
 		$slug  = isset( $parts[1] ) ? $parts[1] : '';
 
+		// A legacy archive address, with no slug to work from. The church's own
+		// sermon page is the honest destination for it.
+		if ( '' === $slug && in_array( $first, self::ARCHIVES, true ) ) {
+			$home = scsl_library_home();
+
+			if ( '' !== $home && untrailingslashit( $home ) !== untrailingslashit( home_url( $path ) ) ) {
+				wp_safe_redirect( $home, 301 );
+				exit;
+			}
+
+			return;
+		}
+
 		if ( ! isset( self::HANDLERS[ $first ] ) || '' === $slug ) {
+			return;
+		}
+
+		/*
+		 * Nothing to send anybody to.
+		 *
+		 * These guesses end at a passage page, and a church that publishes
+		 * none has none to land on: the guess would resolve to the taxonomy's
+		 * own query address, which answers as gone, so an old address would
+		 * be redirected once and then refused. Refused straight away is the
+		 * same answer with one step.
+		 */
+		if ( ! scsl_passage_pages_on() ) {
 			return;
 		}
 
