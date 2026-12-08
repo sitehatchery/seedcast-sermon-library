@@ -430,6 +430,16 @@ class JsonImporter {
 		$progress = $this->step( $job );
 		unset( $progress['job'] );
 
+		/*
+		 * Where to land when the last batch is in. Without this the bar fills
+		 * and the page reloads onto a blank Import screen, which reads as if
+		 * nothing happened: the counts are only ever shown by the notice this
+		 * URL asks for, the same one the no-JavaScript Resume button lands on.
+		 */
+		if ( $progress['done'] ) {
+			$progress['url'] = self::page_url( self::summary_args( $progress['counts'] ) );
+		}
+
 		wp_send_json_success( $progress );
 	}
 

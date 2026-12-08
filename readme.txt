@@ -255,6 +255,8 @@ No. Sermons, series and speakers remain in the database. Deleting the plugin rem
 * A Series Engine import no longer downloads speaker photos while you wait. They arrive over the following minutes, as sermon images already did, and a photo that cannot be downloaded no longer takes the rest of the step down with it.
 * Fixed Series Engine imports skipping most speaker photos. The check for "does this speaker already have a photo" was answered by the plugin's own fallback image, so a speaker with no photo of their own looked like they had one.
 * The Import screen does one import at a time and says so, rather than letting a second start on top of the first and both write the same sermons.
+* Fixed the Series Engine dry run never running dry. The box was ticked by default, so an import you expected to preview wrote everything it listed. It now previews, and writes nothing, exactly as the label says.
+* The progress bar now finishes on the import's own results rather than a blank screen: the counts it lands on are the ones the Carry on button has always shown.
 
 = 2.80.4 =
 
@@ -341,7 +343,7 @@ Complete historical changelog: see `changelog.txt`.
 
 = 2.81.0 =
 
-Large imports can now be carried on if they stop part way. Series Engine imports no longer skip most speaker photos.
+Large imports can now be carried on if they stop part way. The Series Engine dry run really is a dry run. Series Engine imports no longer skip most speaker photos.
 
 = 2.80.4 =
 

@@ -75,7 +75,8 @@ class SeriesEngineImporter {
 		<div class="notice notice-warning scsl-import-progress" id="scsl-import-progress"
 			 data-batch="<?php echo esc_attr( $batch ); ?>"
 			 data-offset="<?php echo esc_attr( (string) $offset ); ?>"
-			 data-total="<?php echo esc_attr( (string) $total ); ?>">
+			 data-total="<?php echo esc_attr( (string) $total ); ?>"
+			 data-count-format="<?php echo esc_attr__( '%1$s of %2$s sermons.', 'seedcast-sermon-library' ); ?>">
 			<p>
 				<strong><?php echo esc_html( Job::label( (string) $job['kind'] ) ); ?></strong>
 				<?php esc_html_e( 'is part way through.', 'seedcast-sermon-library' ); ?>
@@ -150,6 +151,22 @@ class SeriesEngineImporter {
 				absint( $_GET['sermons_created']  ?? 0 ),
 				absint( $_GET['sermons_updated']  ?? 0 ),
 				absint( $_GET['sermons_skipped']  ?? 0 )
+			);
+			echo '</p></div>';
+		}
+
+		// The same for a Series Engine CSV carried on to the end.
+		if ( ! empty( $_GET['se_import'] ) ) {
+			echo '<div class="notice notice-success is-dismissible"><p>';
+			printf(
+				/* translators: 1: sermons created 2: speakers created 3: series created 4: topics created 5: skipped 6: errors */
+				esc_html__( 'Import complete. Sermons: %1$d created. Speakers: %2$d created. Series: %3$d created. Topics: %4$d created. Skipped: %5$d. Errors: %6$d.', 'seedcast-sermon-library' ),
+				absint( $_GET['se_sermons']  ?? 0 ),
+				absint( $_GET['se_speakers'] ?? 0 ),
+				absint( $_GET['se_series']   ?? 0 ),
+				absint( $_GET['se_topics']   ?? 0 ),
+				absint( $_GET['se_skipped']  ?? 0 ),
+				absint( $_GET['se_errors']   ?? 0 )
 			);
 			echo '</p></div>';
 		}
@@ -319,7 +336,7 @@ class SeriesEngineImporter {
 						<h3 style="margin-top:0;"><?php esc_html_e( 'Import Options', 'seedcast-sermon-library' ); ?></h3>
 						<p>
 							<label>
-								<input type="checkbox" id="scscsl_dry_run" checked />
+								<input type="checkbox" id="scsl_dry_run" checked />
 								<strong><?php esc_html_e( 'Dry run', 'seedcast-sermon-library' ); ?></strong>
 								<?php esc_html_e( '(preview only, nothing will be saved)', 'seedcast-sermon-library' ); ?>
 							</label>
@@ -613,7 +630,53 @@ class SeriesEngineImporter {
 			wp_send_json_error( [ 'message' => __( 'There is no import to carry on with.', 'seedcast-sermon-library' ) ] );
 		}
 
-		wp_send_json_success( $this->step( $job ) );
+		$progress = $this->step( $job );
+
+		/*
+		 * Where to land when the last batch is in. The step-three screen shows
+		 * its own log, so this matters for the job panel, which is all an
+		 * administrator who came back to a half-finished import has: without it
+		 * the bar fills and the page reloads onto a blank Import screen.
+		 */
+		if ( $progress['done'] ) {
+			$progress['url'] = self::page_url( self::summary_args( $progress['counts'] ) );
+		}
+
+		wp_send_json_success( $progress );
+	}
+
+	/**
+	 * Where the import page is.
+	 *
+	 * @param array<string, string|int> $args Extra query arguments.
+	 * @return string
+	 */
+	private static function page_url( array $args = [] ): string {
+		return add_query_arg(
+			array_merge( [ 'page' => 'seedcast-sermon-library-import' ], $args ),
+			admin_url( 'admin.php' )
+		);
+	}
+
+	/**
+	 * The query arguments that report a finished CSV import.
+	 *
+	 * Integers only, so the notice can be worded again on the other side
+	 * rather than carrying a built sentence through a URL.
+	 *
+	 * @param array $counts Running totals.
+	 * @return array<string, int|string>
+	 */
+	private static function summary_args( array $counts ): array {
+		return [
+			'se_import'   => '1',
+			'se_sermons'  => (int) ( $counts['sermons'] ?? 0 ),
+			'se_speakers' => (int) ( $counts['speakers'] ?? 0 ),
+			'se_series'   => (int) ( $counts['series'] ?? 0 ),
+			'se_topics'   => (int) ( $counts['topics'] ?? 0 ),
+			'se_skipped'  => (int) ( $counts['skipped'] ?? 0 ),
+			'se_errors'   => (int) ( $counts['errors'] ?? 0 ),
+		];
 	}
 
 	/**
@@ -628,13 +691,18 @@ class SeriesEngineImporter {
 			wp_die( esc_html__( 'Unauthorized.', 'seedcast-sermon-library' ) );
 		}
 
-		$job = Job::current();
+		$job      = Job::current();
+		$progress = null;
 
 		if ( $job && 'series-engine' === (string) $job['kind'] ) {
-			$this->step( $job );
+			$progress = $this->step( $job );
 		}
 
-		wp_safe_redirect( admin_url( 'admin.php?page=seedcast-sermon-library-import' ) );
+		wp_safe_redirect(
+			$progress && $progress['done']
+				? self::page_url( self::summary_args( $progress['counts'] ) )
+				: self::page_url()
+		);
 		exit;
 	}
 
@@ -1041,6 +1109,10 @@ $.post( scslImportData.ajaxUrl, {
 	var total  = parseInt( panel.getAttribute( 'data-total' ), 10 ) || 1;
 	var buttons = panel.querySelectorAll( 'input[type="submit"]' );
 
+	// The wording PHP used for the same line, so the count does not change
+	// language the moment the first batch comes back.
+	var format = panel.getAttribute( 'data-count-format' ) || '%1$s of %2$s';
+
 	// The buttons are the fallback for a browser that got this far without
 	// running any of this. With the bar moving they would only invite a second
 	// batch on top of the one already going.
@@ -1064,11 +1136,20 @@ $.post( scslImportData.ajaxUrl, {
 					bar.style.width = Math.round( ( Math.min( offset, total ) / total ) * 100 ) + '%';
 				}
 				if ( count ) {
-					count.textContent = offset + ' / ' + total;
+					count.textContent = format
+						.replace( '%1$s', String( Math.min( offset, total ) ) )
+						.replace( '%2$s', String( total ) );
 				}
 
 				if ( done ) {
-					window.location.reload();
+					// The finished import's counts live in that URL, and the
+					// notice on the other side is the only place they are
+					// ever read out. A bare reload would lose them.
+					if ( res.data.url ) {
+						window.location.assign( res.data.url );
+					} else {
+						window.location.reload();
+					}
 				} else {
 					step();
 				}
